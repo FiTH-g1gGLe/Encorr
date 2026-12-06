@@ -433,10 +433,17 @@ func (a *App) issuesArrived(app string, arrID int) {
 	}
 }
 
+// replaceWaits are the pauses between looking for a new copy in Plex.
+var replaceWaits = []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute}
+
 // finishReplacement waits for the new copy to show up in Plex/Jellyfin and
 // only then calls the problem sorted (and tells whoever reported it).
 func (a *App) finishReplacement(is store.Issue) {
 	lib := a.libName()
+	base := a.ctx
+	if base == nil {
+		base = context.Background()
+	}
 	inLib := func() bool {
 		var m *store.Media
 		a.Store.Read(func(d *store.Data) {
@@ -448,7 +455,7 @@ func (a *App) finishReplacement(is store.Issue) {
 		if m == nil {
 			return true // nothing to look for
 		}
-		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		ctx, cancel := context.WithTimeout(base, 30*time.Second)
 		defer cancel()
 		found := a.findInLibrary(ctx, *m)
 		if is.Type == store.TypeMovie {
@@ -459,17 +466,13 @@ func (a *App) finishReplacement(is store.Issue) {
 		}
 		return found
 	}
-	if a.ctx == nil {
-		return
-	}
-	waits := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute}
 	found := false
-	for _, w := range waits {
+	for _, w := range replaceWaits {
 		if found = inLib(); found {
 			break
 		}
 		select {
-		case <-a.ctx.Done():
+		case <-base.Done():
 			return
 		case <-time.After(w):
 		}

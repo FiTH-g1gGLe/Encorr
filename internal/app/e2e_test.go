@@ -1948,9 +1948,10 @@ func TestEndToEnd(t *testing.T) {
 		fk.Lock()
 		fk.RadarrMovies[arrID]["hasFile"] = true
 		fk.Unlock()
+		replaceWaits = []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond}
 		a.issuesArrived("radarr", arrID)
 		// Sorted only once Plex has the new copy (the fake Plex has it).
-		for i := 0; i < 50; i++ {
+		for i := 0; i < 150; i++ {
 			il.Results = nil
 			friend.ok("GET", "/issues", nil, &il)
 			if il.Results[0].Status == store.IssueResolved {
