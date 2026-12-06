@@ -1939,12 +1939,28 @@ func TestEndToEnd(t *testing.T) {
 		if r0 := il.Results[0]; r0.Status != store.IssueReplacing || !strings.Contains(r0.Events[len(r0.Events)-1].Text, "looking for another copy") {
 			t.Fatalf("a failed download isn't a fix: %+v", r0)
 		}
+		// While it's being replaced, the film isn't shown as in the library.
+		var tv map[string]any
+		owner.ok("GET", "/title/movie/"+itoa(tm), nil, &tv)
+		if st, _ := tv["status"].(map[string]any); st == nil || st["status"] == "available" {
+			t.Fatalf("a film being replaced isn't in the library: %v", tv["status"])
+		}
 		fk.Lock()
 		fk.RadarrMovies[arrID]["hasFile"] = true
 		fk.Unlock()
 		a.issuesArrived("radarr", arrID)
-		il.Results = nil
-		friend.ok("GET", "/issues", nil, &il)
+		// Sorted only once Plex has the new copy (the fake Plex has it).
+		for i := 0; i < 50; i++ {
+			il.Results = nil
+			friend.ok("GET", "/issues", nil, &il)
+			if il.Results[0].Status == store.IssueResolved {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if r0 := il.Results[0]; !strings.Contains(r0.Events[len(r0.Events)-1].Text, "The new copy is in") {
+			t.Fatalf("resolved once it's in the library: %+v", r0.Events)
+		}
 		if il.Results[0].Status != store.IssueResolved || il.Open != 0 {
 			t.Fatalf("the new copy arriving should close it: %+v", il.Results[0])
 		}

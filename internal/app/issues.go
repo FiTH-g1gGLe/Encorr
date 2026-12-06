@@ -238,6 +238,17 @@ func (a *App) hReplaceIssue(w http.ResponseWriter, r *http.Request, u *store.Use
 				x.Log("action", what+" ("+u.Username+")")
 			}
 		}
+		// The old film is gone: stop showing it as in the library, and show
+		// it as on its way instead (with live progress on its page).
+		if is.Type == store.TypeMovie {
+			delete(d.Library, store.LibKey(store.TypeMovie, is.TMDBID))
+			if m := d.MediaByTMDB(store.TypeMovie, is.TMDBID); m != nil {
+				m.Status, m.PlexKey, m.JFKey, m.AvailableAt = store.MediaProcessing, "", "", nil
+				if m.ExternalID == 0 {
+					m.ExternalID = arrID
+				}
+			}
+		}
 		return nil
 	})
 	a.activity("action", "Getting a new copy: "+issueLabel(&is), what)
@@ -401,7 +412,6 @@ func (a *App) issuesArrived(app string, arrID int) {
 		here[is.ID] = a.replacementHere(ctx, app, arrID, is.Season, is.Episode)
 	}
 	var done []store.Issue
-	var people []store.User
 	lib := a.libName()
 	_ = a.Store.Update(func(d *store.Data) error {
 		for _, x := range d.Issues {
@@ -413,20 +423,79 @@ func (a *App) issuesArrived(app string, arrID int) {
 				x.Log("action", "That download didn't work out (often pieces missing on the news servers), so "+tuneAppNames[app]+" is looking for another copy")
 				continue
 			}
-			x.Status = store.IssueResolved
-			x.Log("ready", "The new copy is in "+lib)
+			x.Log("action", "Downloaded. Adding it to "+lib+"…")
 			done = append(done, *x)
-			var p store.User
-			if u := d.UserByID(x.ReportedBy); u != nil {
-				p = *u
-			}
-			people = append(people, p)
 		}
 		return nil
 	})
-	for i, is := range done {
+	for _, is := range done {
+		go a.finishReplacement(is)
+	}
+}
+
+// finishReplacement waits for the new copy to show up in Plex/Jellyfin and
+// only then calls the problem sorted (and tells whoever reported it).
+func (a *App) finishReplacement(is store.Issue) {
+	lib := a.libName()
+	inLib := func() bool {
+		var m *store.Media
+		a.Store.Read(func(d *store.Data) {
+			if x := d.MediaByTMDB(is.Type, is.TMDBID); x != nil {
+				c := *x
+				m = &c
+			}
+		})
+		if m == nil {
+			return true // nothing to look for
+		}
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		defer cancel()
+		found := a.findInLibrary(ctx, *m)
+		if is.Type == store.TypeMovie {
+			a.Store.Read(func(d *store.Data) {
+				e, ok := d.Library[store.LibKey(is.Type, is.TMDBID)]
+				found = found && ok && !e.Empty()
+			})
+		}
+		return found
+	}
+	if a.ctx == nil {
+		return
+	}
+	waits := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute}
+	found := false
+	for _, w := range waits {
+		if found = inLib(); found {
+			break
+		}
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-time.After(w):
+		}
+	}
+	text := "The new copy is in " + lib
+	if !found {
+		text = "Downloaded. It'll show in " + lib + " after its next scan"
+	}
+	var who store.User
+	resolved := false
+	_ = a.Store.Update(func(d *store.Data) error {
+		for _, x := range d.Issues {
+			if x.ID == is.ID && x.Status == store.IssueReplacing {
+				x.Status = store.IssueResolved
+				x.Log("ready", text)
+				resolved = true
+				if u := d.UserByID(x.ReportedBy); u != nil {
+					who = *u
+				}
+			}
+		}
+		return nil
+	})
+	if resolved {
 		a.Notify(notify.Message{Event: notify.EventResolved, Title: issueLabel(&is), Year: is.Year, Poster: ImageURL(is.Poster, "w342"),
-			MentionID: people[i].DiscordID, Detail: "A new copy is in " + lib + ". Give it another go."})
+			MentionID: who.DiscordID, Detail: text + ". Give it another go."})
 	}
 }
 
