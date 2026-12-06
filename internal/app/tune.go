@@ -95,6 +95,7 @@ type prowlarrInfo struct {
 	apps    []map[string]any
 	indexes []map[string]any
 	status  []map[string]any
+	stats   []reportIndexer // 90-day download results per indexer
 }
 
 type futureItem struct {
@@ -385,6 +386,7 @@ func (a *App) readProwlarr(ctx context.Context, e *tuneEnv, c *arr.Client) error
 	_ = c.GetJSON(ctx, "/applications", &p.apps)
 	_ = c.GetJSON(ctx, "/indexer", &p.indexes)
 	_ = c.GetJSON(ctx, "/indexerstatus", &p.status)
+	p.stats = a.indexerStats(ctx)
 	e.mu.Lock()
 	e.prowlarr = p
 	e.apps["prowlarr"].Connected = true
@@ -675,6 +677,8 @@ func tuneRules() []tuneRule {
 			action: func(ctx context.Context, a *App, e *tuneEnv) (map[string]any, string, error) {
 				return nil, fmt.Sprintf("%d folders", e.orphans), a.SAB().DeleteOrphans(ctx)
 			}},
+		{id: "prowlarr-order", app: "prowlarr", area: "Indexers", level: "review",
+			title: "Try the most reliable indexer first", check: checkIndexerOrder, action: applyIndexerOrder, undo: undoIndexerOrder},
 		{id: "sab-done-leftovers", app: "sabnzbd", area: "Housekeeping", level: "safe",
 			title: "Delete finished downloads that were never cleaned up",
 			check: func(e *tuneEnv) []TuneFinding {

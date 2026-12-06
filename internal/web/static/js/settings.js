@@ -596,8 +596,12 @@ async function pageSettings(main, section) {
     const load = async () => {
       panel.innerHTML = `<div class="row between"><h2 style="margin:0">Tune-up</h2><button class="btn sm" id="recheck">${I.refresh} Check again</button></div>
         <p class="lead" style="margin-top:8px">Checks your apps' settings against recommended ones and explains each in plain English. Nothing changes until you press Apply, and every change can be undone.</p>
+        <div class="glass hset"><div><strong>Autopilot: indexer order</strong><div class="small dim">Once a day, Encorr puts the indexer whose downloads work best first, but only when it's clearly ahead (10 points or more over 90 days). Pieces missing on your news servers don't count against an indexer. Every change shows in the history below and can be undone.</div></div><label class="switch"><input type="checkbox" id="autopilot" ${s.indexerAutopilot ? "checked" : ""}><span class="slider"></span></label></div>
         <div class="tbody"><div class="rwait"><span class="spinner"></span> Reading settings from your apps…</div></div>`;
       qs("#recheck").addEventListener("click", load);
+      qs("#autopilot").addEventListener("change", async (e) => {
+        try { await api("/settings/general", { method: "PUT", body: { indexerAutopilot: e.target.checked } }); s.indexerAutopilot = e.target.checked; toast(e.target.checked ? "Autopilot is on: Encorr will keep the indexer order up to date" : "Autopilot is off", "ok"); } catch (err) { toast(err.message, "error"); e.target.checked = !e.target.checked; }
+      });
       let r;
       try { r = await api("/tune"); } catch (e) { qs(".tbody", panel).innerHTML = `<div class="notice error">${esc(e.message)}</div>`; return; }
       const fs = r.findings;

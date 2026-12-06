@@ -1525,6 +1525,27 @@ func TestEndToEnd(t *testing.T) {
 		}
 	}
 
+	// 42c. Autopilot for indexer order: off by default, switchable, and the
+	// daily job leaves a fine order alone.
+	{
+		if msg, _ := a.jobIndexerAutopilot(ctx); msg != "Autopilot is off" {
+			t.Fatalf("autopilot starts off: %q", msg)
+		}
+		owner.ok("PUT", "/settings/general", map[string]any{"indexerAutopilot": true}, nil)
+		var st map[string]any
+		owner.ok("GET", "/settings", nil, &st)
+		if gen, _ := st["general"].(map[string]any); gen != nil && gen["indexerAutopilot"] != true {
+			t.Fatalf("setting saved: %v", gen)
+		}
+		if !a.settings().IndexerAutopilot {
+			t.Fatal("autopilot switched on")
+		}
+		if msg, err := a.jobIndexerAutopilot(ctx); err != nil || msg != "Indexer order is fine" {
+			t.Fatalf("too few downloads to judge: %q %v", msg, err)
+		}
+		owner.ok("PUT", "/settings/general", map[string]any{"indexerAutopilot": false}, nil)
+	}
+
 	// 43. Jellyfin alongside Plex (its own block: its names stay here).
 	{
 		if st := owner.ok("GET", "/status", nil, nil); st["jellyfin"] != false || st["libraryName"] != "Plex" {

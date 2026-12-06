@@ -1204,7 +1204,7 @@ func (a *App) hSettings(w http.ResponseWriter, r *http.Request, u *store.User) {
 	s := a.settings()
 	writeJSON(w, 200, map[string]any{
 		"setupComplete": s.SetupComplete, "appUrl": s.AppURL, "region": s.Region, "language": s.Language,
-		"accent": s.Accent, "theme": s.Theme, "quotas": s.Quotas, "autoFix": s.AutoFixOn(),
+		"accent": s.Accent, "theme": s.Theme, "quotas": s.Quotas, "autoFix": s.AutoFixOn(), "indexerAutopilot": s.IndexerAutopilot,
 		"plex":     map[string]any{"serverName": s.Plex.ServerName, "machineId": s.Plex.MachineID, "url": s.Plex.URL, "libraries": s.Plex.Libraries},
 		"jellyfin": jfSettingsOut(s.Jellyfin),
 		"tmdb":     map[string]any{"hasKey": s.TMDBKey != "", "keyHint": s.TMDBKey.Masked(), "builtIn": tmdb.BuiltInKey != ""},
@@ -1218,12 +1218,13 @@ func (a *App) hSettings(w http.ResponseWriter, r *http.Request, u *store.User) {
 
 func (a *App) hSaveGeneral(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var body struct {
-		AppURL  *string              `json:"appUrl"`
-		Region  *string              `json:"region"`
-		Accent  *string              `json:"accent"`
-		Theme   *string              `json:"theme"`
-		Quotas  *store.QuotaSettings `json:"quotas"`
-		AutoFix *bool                `json:"autoFix"`
+		AppURL    *string              `json:"appUrl"`
+		Region    *string              `json:"region"`
+		Accent    *string              `json:"accent"`
+		Theme     *string              `json:"theme"`
+		Quotas    *store.QuotaSettings `json:"quotas"`
+		AutoFix   *bool                `json:"autoFix"`
+		Autopilot *bool                `json:"indexerAutopilot"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		fail(w, err)
@@ -1251,6 +1252,9 @@ func (a *App) hSaveGeneral(w http.ResponseWriter, r *http.Request, u *store.User
 		if body.AutoFix != nil {
 			v := *body.AutoFix
 			st.AutoFix = &v
+		}
+		if body.Autopilot != nil {
+			st.IndexerAutopilot = *body.Autopilot
 		}
 		if body.Quotas != nil {
 			q := *body.Quotas

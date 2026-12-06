@@ -57,6 +57,7 @@ func (a *App) setupJobs() {
 	add(&job{Name: "nudge", Label: "Search again for stalled requests", Every: 2 * time.Hour, fn: a.jobNudge})
 	add(&job{Name: "arr-info", Label: "Release dates from Radarr/Sonarr", Every: 20 * time.Minute, fn: a.jobArrInfo})
 	add(&job{Name: "autofix", Label: "Fix stuck downloads", Every: 5 * time.Minute, fn: a.jobAutoFix})
+	add(&job{Name: "indexer-autopilot", Label: "Autopilot: indexer order", Hour: 5, fn: a.jobIndexerAutopilot})
 	add(&job{Name: "subscriptions", Label: "Subscription reminders", Every: 6 * time.Hour, fn: a.jobSubscriptions})
 	add(&job{Name: "update-check", Label: "Check for a new version", Every: 6 * time.Hour, fn: a.jobUpdateCheck})
 }
@@ -193,7 +194,7 @@ func (a *App) Jobs() []JobView {
 			infos[k] = v
 		}
 	})
-	order := []string{"plex-recent", "plex-full", "jellyfin-recent", "jellyfin-full", "downloads", "watchlists", "nudge", "arr-info", "autofix", "subscriptions", "update-check", "cleanup"}
+	order := []string{"plex-recent", "plex-full", "jellyfin-recent", "jellyfin-full", "downloads", "watchlists", "nudge", "arr-info", "autofix", "indexer-autopilot", "subscriptions", "update-check", "cleanup"}
 	out := []JobView{}
 	a.mu.Lock()
 	defer a.mu.Unlock()

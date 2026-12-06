@@ -224,6 +224,8 @@ type Settings struct {
 	Quotas        QuotaSettings    `json:"quotas"`
 	// AutoFix lets Encorr sort out stuck downloads by itself. nil means on.
 	AutoFix *bool `json:"autoFix,omitempty"`
+	// IndexerAutopilot lets Encorr re-order indexers by how well they do. Off by default.
+	IndexerAutopilot bool `json:"indexerAutopilot,omitempty"`
 }
 
 // AutoFixOn reports whether self-healing is switched on (the default).
