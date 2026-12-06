@@ -162,7 +162,7 @@ async function pageTitle(main, type, id) {
           ${requestable ? `<button class="btn primary cta" id="reqBtn"${tip(isAdmin() || state.user.role === "trusted" ? "Starts downloading straight away" : "Sends it to the owner to approve")}>${I.plus} ${s.status === "partial" || (type === "tv" && Object.keys(s.seasons || {}).length) ? "Request more" : "Request"}</button>` : ""}
           ${d.trailer ? `<button class="btn" id="trailer"${tip("Watch the trailer here")}>Trailer</button>` : ""}
           ${cancelBtn}
-          ${["available", "partial"].includes(s.status) ? `<button class="btn ghost" id="issueBtn"${tip("Tell the owner something's wrong with this copy")}>${I.flag} Report a problem</button>` : ""}
+          ${["available", "partial"].includes(s.status) ? `<button class="btn ghost" id="issueBtn"${tip(isAdmin() ? "Wrong film, won't play, bad picture? Swap it for a different copy" : "Tell the owner something's wrong with this copy")}>${I.flag} ${isAdmin() ? "Fix this copy" : "Report a problem"}</button>` : ""}
         </div>
       </div>
     </div>
@@ -318,6 +318,7 @@ const ISSUE_KINDS = [
 ];
 
 function issueModal(type, d, s) {
+  const owner = isAdmin();
   const have = (d.seasons || []).filter((x) => x.season_number > 0 && ["available", "partial"].includes((s.seasons || {})[x.season_number]));
   const tvPick = type === "tv" ? `
     <div class="row" style="margin-bottom:12px">
@@ -330,15 +331,24 @@ function issueModal(type, d, s) {
     <div class="ikinds" role="radiogroup" aria-label="What's wrong">${ISSUE_KINDS.map(([k, l, h], i) => `<label class="ikind"><input type="radio" name="ik" value="${k}" ${i === 0 ? "checked" : ""}><span><strong>${esc(l)}</strong><span class="small dim">${esc(h)}</span></span></label>`).join("")}</div>
     ${tvPick}
     <label class="field"><span>Note (optional)</span><input type="text" id="isN" maxlength="500" placeholder="e.g. freezes about 40 minutes in"></label>
-    <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="isGo">${I.flag} Send report</button></div>`);
+    ${owner ? `<label class="ixon" style="margin-top:4px"><input type="checkbox" id="isNow" checked><span><b>Get a different copy now</b><i>Deletes this copy, blocklists that release so it's never picked again, and searches for another. You can follow it in Requests.</i></span></label>` : ""}
+    <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="isGo">${owner ? `${I.refresh} Replace it` : `${I.flag} Send report`}</button></div>`);
+  const nowBox = qs("#isNow", m.el), goBtn = qs("#isGo", m.el);
+  if (nowBox) nowBox.addEventListener("change", () => { goBtn.innerHTML = nowBox.checked ? `${I.refresh} Replace it` : `${I.flag} Save report`; });
   const sSel = qs("#isS", m.el), eIn = qs("#isE", m.el);
   if (sSel && eIn) sSel.addEventListener("change", () => { eIn.disabled = sSel.value === "0"; if (eIn.disabled) eIn.value = ""; });
   qs("#isGo", m.el).addEventListener("click", async (e) => {
     const body = { type, tmdbId: d.id, kind: qs("input[name=ik]:checked", m.el).value, note: qs("#isN", m.el).value.trim() };
     if (body.kind === "other" && !body.note) { toast("Say what's wrong in the note.", "error"); qs("#isN", m.el).focus(); return; }
     if (sSel) { body.season = Number(sSel.value) || 0; body.episode = Number(eIn.value) || 0; }
-    busy(e.currentTarget, true, "Sending…");
-    try { await api("/issues", { method: "POST", body }); m.close(); toast("Thanks, the owner has been told", "ok"); refreshPending(); }
-    catch (err) { toast(err.message, "error"); busy(e.currentTarget, false); }
+    const now = nowBox && nowBox.checked;
+    busy(e.currentTarget, true, now ? "Replacing…" : "Sending…");
+    let is;
+    try { is = await api("/issues", { method: "POST", body }); }
+    catch (err) { toast(err.message, "error"); busy(e.currentTarget, false); return; }
+    if (!now) { m.close(); toast(owner ? "Saved in Requests → Problems" : "Thanks, the owner has been told", "ok"); refreshPending(); return; }
+    try { const r = await api(`/issues/${is.id}/replace`, { method: "POST", body: {} }); m.close(); toast(r.message, "ok"); }
+    catch (err) { m.close(); toast(`Report saved, but the swap didn't start: ${err.message}. Try Replace in Requests → Problems.`, "error"); }
+    refreshPending();
   });
 }
