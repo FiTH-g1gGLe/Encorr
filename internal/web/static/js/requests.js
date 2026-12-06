@@ -183,6 +183,7 @@ async function pageRequests(main, filter) {
   };
 
   const issuesReady = loadIssues();
+  let first = true;
   const load = async () => {
     const box = qs("#rlist");
     if (!box) return;
@@ -197,7 +198,12 @@ async function pageRequests(main, filter) {
         }
       }
       paint(r);
-      const openIssues = await issuesReady;
+      const openIssues = first ? await issuesReady : await loadIssues();
+      first = false;
+      // Check every few seconds while anything is moving (or was just asked
+      // for, or a copy is being replaced), so cards update live.
+      const fast = issuesBusy || r.results.some((x) => ["downloading", "finishing", "searching"].includes(x.state) || (x.created && Date.now() - new Date(x.created) < 180000 && x.group !== "ready"));
+      if (fast !== state.reqFast) { state.reqFast = fast; restart(); }
       if (admin && openIssues) {
         const t = qs(".rstat.needs .n", main);
         if (t) { t.textContent = (r.groups.needs || 0) + openIssues; qs(".rstat.needs", main).classList.remove("zero"); }
@@ -214,8 +220,6 @@ async function pageRequests(main, filter) {
       bindReqActions(box, load);
       // Check every few seconds while anything is moving (or was just asked
       // for), so cards update live.
-      const fast = r.results.some((x) => ["downloading", "finishing", "searching"].includes(x.state) || (x.created && Date.now() - new Date(x.created) < 180000 && x.group !== "ready"));
-      if (fast !== state.reqFast) { state.reqFast = fast; restart(); }
     } catch (e) {
       box.innerHTML = `<div class="notice error">${esc(e.message)}</div>`;
     }
@@ -411,11 +415,27 @@ async function releasesModal(reqID, r, reload) {
 }
 
 // ---------- problem reports ----------
+// What's happening with a replacement right now, in plain words.
+function issueLive(i) {
+  const p = i.progress;
+  const line = (icon, main, sub = "") => `<div class="rinfo live ilive"><span class="ri-ic">${icon}</span><div><strong>${main}</strong>${sub ? `<span>${sub}</span>` : ""}</div></div>`;
+  const app = i.type === "tv" ? "Sonarr" : "Radarr";
+  if (!p) return line(`<span class="spinner sm"></span>`, "Looking for another copy", `${app} is searching your indexers. The old release won't be picked again.`);
+  if (p.stage === "Failed" || p.stage === "Stuck") return line("!", "That copy didn't work", `${esc(p.note || "")} ${app} will try another.`);
+  if (p.stage === "Unpacking" || p.stage === "Importing") return line(`<span class="spinner sm"></span>`, p.stage === "Unpacking" ? "Unpacking" : `Adding it to ${BOTH() ? "your library" : LIB()}`, "Almost there");
+  if (p.stage === "Waiting for Plex") return line(`<span class="spinner sm"></span>`, `Waiting for ${LIB()} to pick it up`, "A minute or so");
+  const pct = Math.max(0, Math.min(100, p.percent || 0));
+  const label = p.stage === "Paused" ? "Paused" : p.stage === "Queued" ? "Queued" : `${pct}%${p.speed ? ` · ${esc(p.speed)}` : ""}`;
+  return `<div class="rprog ilive"><div class="pline"><span class="hi">${label}</span><span class="eta">${p.timeLeft ? `${esc(p.timeLeft)} left` : ""}</span></div><div class="pbar"><i style="width:${pct}%;--w:${Math.max(pct, 1)}"></i></div></div>`;
+}
+
+let issuesBusy = false;
 async function loadIssues() {
   const box = qs("#issues");
   if (!box) return;
   let r;
   try { r = await api("/issues"); } catch { return 0; }
+  issuesBusy = r.results.some((i) => i.status === "replacing");
   if (!r.results.length) { box.innerHTML = ""; return 0; }
   const admin = isAdmin();
   const STATUS = { open: ["Waiting for the owner", "open"], replacing: ["Getting a new copy", "replacing"], resolved: ["Sorted", "resolved"] };
@@ -435,6 +455,7 @@ async function loadIssues() {
           <div class="ititle"><a href="#/title/${i.type === "tv" ? "tv" : "movie"}/${i.tmdbId}">${esc(i.title)}</a>${scope(i) ? ` <span class="dim">${esc(scope(i))}</span>` : ""}</div>
           <div class="imeta"><span class="ikindpill">${esc(i.kindName)}</span><span class="istat ${cls}">${esc(label)}</span><span class="small dim">${admin ? `${esc(i.reporter || "Someone")}, ` : ""}${when(i.created)}</span></div>
           ${i.note ? `<div class="inote">"${esc(i.note)}"</div>` : ""}
+          ${i.status === "replacing" ? issueLive(i) : ""}
           ${i.status !== "open" && last ? `<div class="small dim ilast">${esc(last.text)}</div>` : ""}
         </div>
         ${acts}
@@ -444,7 +465,7 @@ async function loadIssues() {
   qsa("[data-irep]", box).forEach((b) => b.addEventListener("click", async () => {
     if (!confirmBox("Delete this copy and download a different one? It'll be missing from your library until the new one arrives, usually a few minutes.")) return;
     busy(b, true, "Asking…");
-    try { const res = await api(`/issues/${b.dataset.irep}/replace`, { method: "POST", body: {} }); toast(res.message || "Getting a new copy", "ok"); loadIssues(); refreshPending(); }
+    try { const res = await api(`/issues/${b.dataset.irep}/replace`, { method: "POST", body: {} }); toast(res.message || "Getting a new copy", "ok"); await loadIssues(); refreshPending(); window.dispatchEvent(new Event("focus")); }
     catch (e) { toast(e.message, "error"); busy(b, false); }
   }));
   qsa("[data-ires]", box).forEach((b) => b.addEventListener("click", async () => {

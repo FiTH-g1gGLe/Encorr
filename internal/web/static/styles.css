@@ -1695,3 +1695,7 @@ input[type=text], input[type=url], input[type=password], input[type=number], inp
 .ixresult.ok { color: var(--ok); }
 .ixresult.bad { color: var(--bad); }
 
+
+/* Problems: live progress of a replacement */
+.issue .ilive { margin-top: 10px; }
+.issue .rprog.ilive { max-width: 420px; }

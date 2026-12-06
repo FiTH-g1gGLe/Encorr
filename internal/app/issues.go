@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,10 +27,12 @@ var issueKinds = map[string]string{
 
 type issueOut struct {
 	*store.Issue
-	KindName   string `json:"kindName"`
-	Reporter   string `json:"reporter"`
-	Mine       bool   `json:"mine"`
-	CanReplace bool   `json:"canReplace"`
+	// Progress is the replacement download, live, while it's coming.
+	Progress   *Progress `json:"progress,omitempty"`
+	KindName   string    `json:"kindName"`
+	Reporter   string    `json:"reporter"`
+	Mine       bool      `json:"mine"`
+	CanReplace bool      `json:"canReplace"`
 }
 
 func issueScope(i *store.Issue) string {
@@ -184,6 +188,11 @@ func (a *App) hIssues(w http.ResponseWriter, r *http.Request, u *store.User) {
 				CanReplace: admin && x.Status == store.IssueOpen && canReplace[x.Type]})
 		}
 	})
+	for i := range out {
+		if out[i].Status == store.IssueReplacing {
+			out[i].Progress = a.progressFor(out[i].Type, out[i].ArrID)
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		ri, rj := out[i].Status == store.IssueResolved, out[j].Status == store.IssueResolved
 		if ri != rj {
@@ -232,6 +241,7 @@ func (a *App) hReplaceIssue(w http.ResponseWriter, r *http.Request, u *store.Use
 		return nil
 	})
 	a.activity("action", "Getting a new copy: "+issueLabel(&is), what)
+	a.wakeDownloads()
 	writeJSON(w, 200, map[string]any{"ok": true, "message": what})
 }
 
@@ -370,21 +380,47 @@ func (a *App) hResolveIssue(w http.ResponseWriter, r *http.Request, u *store.Use
 // issuesArrived closes problems whose replacement copy has just been
 // imported.
 func (a *App) issuesArrived(app string, arrID int) {
+	// Leaving the queue doesn't always mean it worked: a failed download
+	// leaves too, and Radarr/Sonarr then look for another. Only close a
+	// problem once its new copy is really there.
+	var waiting []store.Issue
+	a.Store.Read(func(d *store.Data) {
+		for _, x := range d.Issues {
+			if x.Status == store.IssueReplacing && x.ArrApp == app && x.ArrID == arrID {
+				waiting = append(waiting, *x)
+			}
+		}
+	})
+	if len(waiting) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	here := map[int]bool{}
+	for _, is := range waiting {
+		here[is.ID] = a.replacementHere(ctx, app, arrID, is.Season, is.Episode)
+	}
 	var done []store.Issue
 	var people []store.User
 	lib := a.libName()
 	_ = a.Store.Update(func(d *store.Data) error {
 		for _, x := range d.Issues {
-			if x.Status == store.IssueReplacing && x.ArrApp == app && x.ArrID == arrID {
-				x.Status = store.IssueResolved
-				x.Log("ready", "The new copy is in "+lib)
-				done = append(done, *x)
-				var p store.User
-				if u := d.UserByID(x.ReportedBy); u != nil {
-					p = *u
-				}
-				people = append(people, p)
+			ok, mine := here[x.ID]
+			if !mine || x.Status != store.IssueReplacing {
+				continue
 			}
+			if !ok {
+				x.Log("action", "That download didn't work out (often pieces missing on the news servers), so "+tuneAppNames[app]+" is looking for another copy")
+				continue
+			}
+			x.Status = store.IssueResolved
+			x.Log("ready", "The new copy is in "+lib)
+			done = append(done, *x)
+			var p store.User
+			if u := d.UserByID(x.ReportedBy); u != nil {
+				p = *u
+			}
+			people = append(people, p)
 		}
 		return nil
 	})
@@ -392,4 +428,46 @@ func (a *App) issuesArrived(app string, arrID int) {
 		a.Notify(notify.Message{Event: notify.EventResolved, Title: issueLabel(&is), Year: is.Year, Poster: ImageURL(is.Poster, "w342"),
 			MentionID: people[i].DiscordID, Detail: "A new copy is in " + lib + ". Give it another go."})
 	}
+}
+
+// replacementHere reports whether Radarr/Sonarr have a file again: the film,
+// or every episode of the show that's missing one is covered.
+func (a *App) replacementHere(ctx context.Context, app string, arrID, season, episode int) bool {
+	if app == "radarr" {
+		c := a.Radarr()
+		if c == nil {
+			return true
+		}
+		var m struct {
+			HasFile bool `json:"hasFile"`
+		}
+		if err := c.GetJSON(ctx, "/movie/"+strconv.Itoa(arrID), &m); err != nil {
+			return true // can't tell: don't leave it hanging forever
+		}
+		return m.HasFile
+	}
+	c := a.Sonarr()
+	if c == nil {
+		return true
+	}
+	var eps []struct {
+		HasFile   bool   `json:"hasFile"`
+		Monitored bool   `json:"monitored"`
+		Season    int    `json:"seasonNumber"`
+		Episode   int    `json:"episodeNumber"`
+		AirDate   string `json:"airDateUtc"`
+	}
+	if err := c.GetJSONQuery(ctx, "/episode", url.Values{"seriesId": {strconv.Itoa(arrID)}}, &eps); err != nil {
+		return true
+	}
+	for _, e := range eps {
+		aired, _ := time.Parse(time.RFC3339, e.AirDate)
+		if (season > 0 && e.Season != season) || (episode > 0 && e.Episode != episode) {
+			continue
+		}
+		if e.Monitored && e.Season > 0 && !e.HasFile && !aired.IsZero() && aired.Before(time.Now()) {
+			return false
+		}
+	}
+	return true
 }

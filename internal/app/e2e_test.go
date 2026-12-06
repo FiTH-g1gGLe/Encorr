@@ -1929,6 +1929,19 @@ func TestEndToEnd(t *testing.T) {
 		if code, _ := owner.call("POST", "/issues/"+itoa(is.ID)+"/replace", map[string]any{}, nil); code != 400 {
 			t.Fatalf("replacing twice should be refused: %d", code)
 		}
+		// The replacement failed and left the queue: still waiting, with a note.
+		fk.Lock()
+		fk.RadarrMovies[arrID]["hasFile"] = false
+		fk.Unlock()
+		a.issuesArrived("radarr", arrID)
+		il.Results = nil
+		owner.ok("GET", "/issues", nil, &il)
+		if r0 := il.Results[0]; r0.Status != store.IssueReplacing || !strings.Contains(r0.Events[len(r0.Events)-1].Text, "looking for another copy") {
+			t.Fatalf("a failed download isn't a fix: %+v", r0)
+		}
+		fk.Lock()
+		fk.RadarrMovies[arrID]["hasFile"] = true
+		fk.Unlock()
 		a.issuesArrived("radarr", arrID)
 		il.Results = nil
 		friend.ok("GET", "/issues", nil, &il)
