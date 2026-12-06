@@ -1472,11 +1472,17 @@ input[type=text], input[type=url], input[type=password], input[type=number], inp
 .sact { display: flex; gap: 6px; }
 .sact .btn.sq svg { width: 16px; height: 16px; }
 @media (max-width: 900px) { .subsum { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 700px) {
-  .subrow { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; padding: 14px 12px 14px 16px; }
+/* Narrow list (phones, or a narrow settings panel): name and details get the
+   full width and the buttons sit on their own row underneath. */
+.slist { container-type: inline-size; }
+@container (max-width: 680px) {
+  .subrow { grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 14px 12px 14px 16px; }
   .sico { width: 40px; height: 40px; border-radius: 12px; align-self: start; }
-  .swhen { grid-column: 2 / -1; grid-row: 2; }
-  .sact { grid-column: 3; grid-row: 1; align-self: start; }
+  .sbody { grid-column: 2; grid-row: 1; }
+  .swhen { grid-column: 2; grid-row: 2; }
+  .sact { grid-column: 2; grid-row: 3; align-self: auto; flex-wrap: wrap; }
+  .sact .ixbtn { order: -1; }
+  .sname b { white-space: normal; }
 }
 @media (max-width: 560px) {
   .subsum { gap: 8px; } .subtile { padding: 12px; } .subtile b { font-size: 18px; }
@@ -1677,7 +1683,7 @@ input[type=text], input[type=url], input[type=password], input[type=number], inp
 .sact .ixbtn { gap: 6px; }
 .sact .ixbtn svg { width: 15px; height: 15px; }
 .ixform label.field { margin: 0; position: relative; }
-.ixform .ixshow { position: absolute; right: 6px; top: 27px; min-height: 30px; padding: 0 10px; }
+.ixform .ixshow { position: absolute; right: 6px; top: 32px; min-height: 30px; padding: 0 10px; }
 .ixform input[data-x="apiKey"] { padding-right: 70px; font-family: inherit; }
 .ixon { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); cursor: pointer; }
 .ixon input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--ok); }
@@ -1688,4 +1694,4 @@ input[type=text], input[type=url], input[type=password], input[type=number], inp
 .ixresult svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
 .ixresult.ok { color: var(--ok); }
 .ixresult.bad { color: var(--bad); }
-@media (max-width: 700px) { .sact { flex-wrap: wrap; justify-content: flex-end; } .sact .ixbtn { order: -1; } }
+

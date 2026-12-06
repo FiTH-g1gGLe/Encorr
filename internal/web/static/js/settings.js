@@ -811,8 +811,8 @@ async function pageSettings(main, section) {
         <div class="subform ixform">
           <label class="ixon wide"><input type="checkbox" data-x="enabled" ${v.enabled ? "checked" : ""}><span><b>Use this indexer</b><i>Turn off to stop Radarr and Sonarr searching or downloading from it.</i></span></label>
           ${v.keyField ? `<label class="field wide"><span>API key</span>
-            <input type="password" data-x="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${v.hasKey ? "Leave empty to keep the current key (" + esc(v.keyHint) + ")" : "Paste your API key"}">
-            <small class="dim">Find it on your account or profile page on ${esc(v.name)}'s website, often called "API" or "RSS/API key".</small>
+            <input type="password" data-x="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${v.hasKey ? "Current key " + esc(v.keyHint) : "Paste your API key"}">
+            <small class="dim">Leave empty to keep the current key. To change it, paste the new one from your account or profile page on ${esc(v.name)}'s website, often called "API" or "RSS/API key".</small>
             <button type="button" class="btn sm ghost ixshow" data-show>Show</button></label>`
           : `<div class="notice wide">This indexer signs in another way. Change its login in Prowlarr.</div>`}
           <label class="field"><span>Downloads a day</span><input data-x="grabLimit" type="number" min="0" inputmode="numeric" value="${num(v.grabLimit)}" placeholder="No limit"><small class="dim">Stops a runaway loop getting the account flagged. 100 is plenty.</small></label>
