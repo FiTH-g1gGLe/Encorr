@@ -981,7 +981,7 @@ async function usenetReport(box) {
       return `<div class="urow ${v.enabled ? "" : "off"}">
         <div class="uname"><strong>${esc(v.name)}</strong><span class="small dim">${v.lifetime ? "Lifetime" : v.expires ? "Renews " + esc(new Date(v.expires).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })) : "No VIP date"} · priority ${v.priority}${v.avgMs ? ` · answers in ${v.avgMs} ms` : ""}</span></div>
         <div class="ushare"><div class="ubar"><i style="width:${Math.min(100, v.share90)}%"></i></div><span class="small">${v.grabs90} found · ${v.share90}%</span></div>
-        <div class="uextra small">${v.grabs90 ? `${ok}% made it to your library${v.failed90 ? ` · ${v.failed90} failed` : ""}` : "Nothing grabbed lately"}</div>
+        <div class="uextra small">${v.grabs90 ? `${ok}% made it to your library${v.failed90 ? ` · ${v.failed90} failed${v.missing90 ? ` (${v.missing90} missing on the news servers)` : ""}` : ""}` : "Nothing grabbed lately"}</div>
       </div>`;
     }).join("")}</div>
     <p class="small dim" style="margin-top:8px">"Found" is how many downloads Radarr and Sonarr took from each indexer. One with a high share is earning its keep; one near zero may not be worth renewing. Priority decides who gets asked first, so lower-priority indexers naturally find less.</p>` : "";

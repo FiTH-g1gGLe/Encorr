@@ -76,6 +76,7 @@ type reportIndexer struct {
 	Grabs90       int     `json:"grabs90"`    // grabs Radarr/Sonarr made from it in 90 days
 	Imported90    int     `json:"imported90"` // of those, ended up in the library
 	Failed90      int     `json:"failed90"`   // of those, failed to download
+	Missing90     int     `json:"missing90"`  // of the failures, pieces missing on the news servers (not the indexer's fault)
 	Share90       float64 `json:"share90"`    // % of all grabs in 90 days
 	Expires       string  `json:"expires,omitempty"`
 	Lifetime      bool    `json:"lifetime,omitempty"`
@@ -311,6 +312,9 @@ func (a *App) reportIndexers(ctx context.Context) []reportIndexer {
 			case "downloadFailed":
 				seen[h.DownloadID+h.EventType] = true
 				ri.Failed90++
+				if missingArticles(h.Data["message"]) {
+					ri.Missing90++
+				}
 			}
 		}
 	}
@@ -323,6 +327,18 @@ func (a *App) reportIndexers(ctx context.Context) []reportIndexer {
 	}
 	sort.SliceStable(res, func(i, j int) bool { return res[i].Grabs90 > res[j].Grabs90 })
 	return res
+}
+
+// missingArticles reports whether a failure was the news servers not having
+// all the pieces (usually taken down), rather than a bad or fake upload.
+func missingArticles(msg string) bool {
+	m := strings.ToLower(msg)
+	for _, w := range []string{"cannot be completed", "not-complete", "missing articles", "not enough repair blocks", "too much missing", "repair failed"} {
+		if strings.Contains(m, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // usenetTips turns the numbers into a few plain suggestions.
@@ -362,9 +378,30 @@ func usenetTips(rep *UsenetReport) []string {
 	if len(blocksFirst) > 0 {
 		tips = append(tips, joinAnd(blocksFirst)+" (paid by the gigabyte) is tried before your unlimited server. Give unlimited servers the lowest priority number so blocks only fill gaps.")
 	}
+	// Downloads that failed because the news servers were missing pieces are
+	// a server problem, not the indexer's: say so once, instead of blaming
+	// whichever indexer found the most releases.
+	missing, failed := 0, 0
 	for _, ix := range rep.Indexers {
-		if ix.Grabs90 >= 10 && ix.Failed90*100/ix.Grabs90 >= 25 {
-			tips = append(tips, fmt.Sprintf("%d of %d downloads from %s failed in the last 90 days. It may be worth a lower priority.", ix.Failed90, ix.Grabs90, ix.Name))
+		missing += ix.Missing90
+		failed += ix.Failed90
+	}
+	oneNetwork := ""
+	if len(nets) == 1 {
+		for n := range nets {
+			oneNetwork = n
+		}
+	}
+	if missing >= 20 && missing*100/failed >= 50 {
+		t := fmt.Sprintf("%d of the %d failed downloads in the last 90 days were missing pieces on your news servers (usually taken down after upload). That's a news server problem, not an indexer one.", missing, failed)
+		if oneNetwork != "" {
+			t += fmt.Sprintf(" All your servers are on the %s network, so a small block on a different network is what rescues these.", oneNetwork)
+		}
+		tips = append(tips, t)
+	}
+	for _, ix := range rep.Indexers {
+		if bad := ix.Failed90 - ix.Missing90; ix.Grabs90 >= 10 && bad*100/ix.Grabs90 >= 25 {
+			tips = append(tips, fmt.Sprintf("%d of %d downloads from %s failed for reasons other than missing pieces (bad or fake uploads) in the last 90 days. It may be worth a lower priority.", bad, ix.Grabs90, ix.Name))
 		}
 		if ix.Enabled && ix.Queries > 200 && ix.FailedQueries*100/ix.Queries >= 20 {
 			tips = append(tips, fmt.Sprintf("%s fails %d%% of searches. Check its API key and status in Prowlarr.", ix.Name, ix.FailedQueries*100/ix.Queries))

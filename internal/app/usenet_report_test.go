@@ -39,13 +39,16 @@ func TestUsenetTips(t *testing.T) {
 			{Label: "Tweaknews", Priority: 2, Enabled: true, Network: "Omicron"},
 			{Label: "Prime Block", Priority: 0, Enabled: true, Block: block(40)},
 		},
-		Indexers: []reportIndexer{{Name: "FlakyNZB", Grabs90: 20, Failed90: 8, Enabled: true}},
+		Indexers: []reportIndexer{{Name: "FlakyNZB", Grabs90: 20, Failed90: 8, Enabled: true}, {Name: "GoodNZB", Grabs90: 100, Failed90: 40, Missing90: 38, Enabled: true}},
 	}
 	all := strings.Join(usenetTips(rep), "\n")
-	for _, want := range []string{"about 12% of your line", "Newshosting and Tweaknews are all on the Omicron network", "Prime Block (paid by the gigabyte) is tried before", "run out in about 40 days", "8 of 20 downloads from FlakyNZB failed"} {
+	for _, want := range []string{"about 12% of your line", "Newshosting and Tweaknews are all on the Omicron network", "Prime Block (paid by the gigabyte) is tried before", "run out in about 40 days", "8 of 20 downloads from FlakyNZB failed for reasons other", "38 of the 48 failed downloads", "a small block on a different network"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing tip %q in:\n%s", want, all)
 		}
+	}
+	if strings.Contains(all, "from GoodNZB") {
+		t.Fatalf("missing pieces aren't the indexer's fault:\n%s", all)
 	}
 	rep2 := &UsenetReport{Speed: reportSpeed{RecentMBs: 200, LineMBs: 245, Percent: 82, Samples: 10},
 		Servers: []reportServer{{Label: "Main", Enabled: true}, {Label: "Block", Priority: 3, Enabled: true, Block: block(900)}}}
