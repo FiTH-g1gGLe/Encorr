@@ -1478,6 +1478,53 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal("owners only")
 	}
 
+	// 42b. Indexer settings: new key, on/off and daily limits, saved in Prowlarr.
+	{
+		gid := subs["prowlarr:GeekFake"].IndexerID
+		if gid != 1 {
+			t.Fatalf("indexer id on the card: %d", gid)
+		}
+		var ixv IndexerSettings
+		owner.ok("GET", "/indexers/1", nil, &ixv)
+		if !ixv.KeyField || !ixv.HasKey || ixv.KeyHint != "••••1234" || ixv.GrabLimit != nil || !ixv.Enabled {
+			t.Fatalf("indexer view (no key sent back): %+v", ixv)
+		}
+		if raw := owner.ok("GET", "/indexers/1", nil, nil); strings.Contains(fmt.Sprint(raw), "geek-key-1234") {
+			t.Fatal("the key itself must never be sent to the browser")
+		}
+		if code, _ := friend.call("GET", "/indexers/1", nil, nil); code != 403 {
+			t.Fatal("indexer settings are owners only")
+		}
+		if code, body := owner.call("POST", "/indexers/1/test", map[string]any{"apiKey": "bad"}, nil); code != 400 || !strings.Contains(fmt.Sprint(body), "didn't accept that API key") {
+			t.Fatalf("a wrong key fails the test in plain words: %d %v", code, body)
+		}
+		owner.ok("POST", "/indexers/1/test", map[string]any{"apiKey": "new-key-5555"}, nil)
+		// Saving a bad key while turning it on is refused and changes nothing.
+		if code, _ := owner.call("PUT", "/indexers/1", map[string]any{"enabled": true, "apiKey": "bad"}, nil); code != 400 {
+			t.Fatal("a bad key isn't saved")
+		}
+		// Turned off: saved without a test.
+		owner.ok("PUT", "/indexers/1", map[string]any{"enabled": false, "priority": 25}, &ixv)
+		if ixv.Enabled || ixv.KeyHint != "••••1234" {
+			t.Fatalf("turned off, old key kept: %+v", ixv)
+		}
+		fk.Lock()
+		syncs := fk.ProwlarrSyncs
+		fk.Unlock()
+		owner.ok("PUT", "/indexers/1", map[string]any{"enabled": true, "apiKey": " new-key-5555 ", "grabLimit": 100, "queryLimit": 0, "priority": 10}, &ixv)
+		if !ixv.Enabled || ixv.KeyHint != "••••5555" || ixv.GrabLimit == nil || *ixv.GrabLimit != 100 || ixv.QueryLimit != nil || ixv.Priority != 10 {
+			t.Fatalf("new key, on, 100 downloads a day: %+v", ixv)
+		}
+		fk.Lock()
+		if fk.ProwlarrSyncs != syncs+1 {
+			t.Fatalf("Radarr/Sonarr should be updated straight away: %d", fk.ProwlarrSyncs-syncs)
+		}
+		fk.Unlock()
+		if code, _ := owner.call("GET", "/indexers/99", nil, nil); code != 404 {
+			t.Fatal("unknown indexer")
+		}
+	}
+
 	// 43. Jellyfin alongside Plex (its own block: its names stay here).
 	{
 		if st := owner.ok("GET", "/status", nil, nil); st["jellyfin"] != false || st["libraryName"] != "Plex" {

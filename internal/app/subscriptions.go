@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,8 @@ type SubView struct {
 	BlockSize float64 `json:"blockSize,omitempty"`
 	BlockUsed float64 `json:"blockUsed,omitempty"`
 	Enabled   bool    `json:"enabled"`
+	// IndexerID is the Prowlarr indexer id, so its settings can be changed.
+	IndexerID int `json:"indexerId,omitempty"`
 }
 
 // detectedSubs reads indexers from Prowlarr and news servers from SABnzbd.
@@ -70,6 +73,7 @@ func (a *App) detectedSubs(ctx context.Context) []SubView {
 				}
 				name := strings.TrimSuffix(canon(ix["name"]), " (Prowlarr)")
 				v := SubView{Key: "prowlarr:" + name, Name: name, Kind: "indexer", Source: "Prowlarr", Enabled: canon(ix["enable"]) == "1"}
+				v.IndexerID, _ = strconv.Atoi(canon(ix["id"]))
 				if vip, ok := fieldValue(ix, "vipExpiration"); ok {
 					if d, err := time.Parse("2006-01-02", canon(vip)); err == nil {
 						v.Renews = &d

@@ -86,6 +86,8 @@ type Stack struct {
 	SABMisc       map[string]any
 	SABServers    []map[string]any
 	ProwlarrVIP   string            // vipExpiration for the fake indexer
+	ProwlarrIdx   []map[string]any  // indexers, made on first use
+	ProwlarrSyncs int               // ApplicationIndexerSync commands received
 	ArrRefuse     map[string]string // "sonarr.mediamanagement" -> validation message, to refuse changes
 	// Jellyfin (see jellyfin.go).
 	JFMovies        map[int]time.Time   // tmdb id -> added
@@ -1171,8 +1173,23 @@ func (s *Stack) prowlarr(w http.ResponseWriter, r *http.Request, p string) {
 	case "/applications":
 		writeJSON(w, []any{map[string]any{"name": "Radarr", "syncLevel": "fullSync"}, map[string]any{"name": "Sonarr", "syncLevel": "addOnly"}})
 	case "/indexer":
-		writeJSON(w, []any{map[string]any{"id": 1, "name": "GeekFake", "enable": true, "protocol": "usenet", "fields": []any{map[string]any{"name": "vipExpiration", "value": s.ProwlarrVIP}}},
-			map[string]any{"id": 2, "name": "NinjaFake", "enable": true, "protocol": "usenet", "fields": []any{map[string]any{"name": "vipExpiration", "value": "2135-01-01"}}}})
+		writeJSON(w, s.fakeIndexers())
+	case "/indexer/test":
+		var ix map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&ix)
+		if msg := fakeIndexerCheck(ix); msg != "" {
+			w.WriteHeader(400)
+			writeJSON(w, []any{map[string]any{"propertyName": "ApiKey", "errorMessage": msg}})
+			return
+		}
+		writeJSON(w, map[string]any{})
+	case "/command":
+		var c map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&c)
+		if c["name"] == "ApplicationIndexerSync" {
+			s.ProwlarrSyncs++ // ServeHTTP holds the lock
+		}
+		writeJSON(w, map[string]any{"id": 1, "status": "queued"})
 	case "/indexerstatus":
 		writeJSON(w, []any{map[string]any{"indexerId": 1, "disabledTill": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}})
 	case "/indexerstats":
@@ -1180,8 +1197,71 @@ func (s *Stack) prowlarr(w http.ResponseWriter, r *http.Request, p string) {
 			map[string]any{"indexerName": "GeekFake", "numberOfQueries": 1000, "numberOfGrabs": 300, "numberOfFailedQueries": 400, "averageResponseTime": 250},
 			map[string]any{"indexerName": "NinjaFake", "numberOfQueries": 200, "numberOfGrabs": 20, "averageResponseTime": 90}}})
 	default:
+		if id, err := strconv.Atoi(strings.TrimPrefix(p, "/indexer/")); err == nil && strings.HasPrefix(p, "/indexer/") {
+			s.fakeIndexer(w, r, id)
+			return
+		}
 		http.NotFound(w, r)
 	}
+}
+
+// fakeIndexers is called with the lock held (ServeHTTP).
+func (s *Stack) fakeIndexers() []map[string]any {
+	if s.ProwlarrIdx == nil {
+		mk := func(id int, name, vip, key string) map[string]any {
+			return map[string]any{"id": id, "name": name, "enable": true, "protocol": "usenet", "priority": 25, "fields": []any{
+				map[string]any{"name": "baseUrl", "value": "https://api." + strings.ToLower(name) + ".example"},
+				map[string]any{"name": "apiKey", "value": key},
+				map[string]any{"name": "vipExpiration", "value": vip},
+				map[string]any{"name": "baseSettings.queryLimit", "value": nil},
+				map[string]any{"name": "baseSettings.grabLimit", "value": nil},
+			}}
+		}
+		s.ProwlarrIdx = []map[string]any{mk(1, "GeekFake", s.ProwlarrVIP, "geek-key-1234"), mk(2, "NinjaFake", "2135-01-01", "ninja-key-9876")}
+	}
+	return s.ProwlarrIdx
+}
+
+// fakeIndexerCheck is the fake's indexer test: a key of "bad" is refused.
+func fakeIndexerCheck(ix map[string]any) string {
+	for _, f := range asSlice(ix["fields"]) {
+		fm, _ := f.(map[string]any)
+		if fm["name"] == "apiKey" && (fm["value"] == "bad" || fm["value"] == "") {
+			return "Invalid API Key"
+		}
+	}
+	return ""
+}
+
+func asSlice(v any) []any { a, _ := v.([]any); return a }
+
+func (s *Stack) fakeIndexer(w http.ResponseWriter, r *http.Request, id int) {
+	list := s.fakeIndexers()
+	for i, ix := range list {
+		if ix["id"] != id {
+			continue
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, ix)
+		case http.MethodPut:
+			var in map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if r.URL.Query().Get("forceSave") != "true" && in["enable"] == true {
+				if msg := fakeIndexerCheck(in); msg != "" {
+					w.WriteHeader(400)
+					writeJSON(w, []any{map[string]any{"propertyName": "ApiKey", "errorMessage": msg}})
+					return
+				}
+			}
+			in["id"] = id
+			s.ProwlarrIdx[i] = in
+			w.WriteHeader(202)
+			writeJSON(w, in)
+		}
+		return
+	}
+	http.NotFound(w, r)
 }
 
 func atoiQ(r *http.Request, k string) int {

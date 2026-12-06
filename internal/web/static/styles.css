@@ -1672,3 +1672,20 @@ input[type=text], input[type=url], input[type=password], input[type=number], inp
 /* Tune-up: a card that was just applied */
 .tfind.applied { opacity: .6; border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
 .tfind.applied [data-apply] { color: var(--ok); }
+
+/* Subscriptions: indexer settings window */
+.sact .ixbtn { gap: 6px; }
+.sact .ixbtn svg { width: 15px; height: 15px; }
+.ixform label.field { margin: 0; position: relative; }
+.ixform .ixshow { position: absolute; right: 6px; top: 27px; min-height: 30px; padding: 0 10px; }
+.ixform input[data-x="apiKey"] { padding-right: 70px; font-family: inherit; }
+.ixon { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); cursor: pointer; }
+.ixon input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--ok); }
+.ixon span { display: flex; flex-direction: column; gap: 2px; }
+.ixon i { font-style: normal; font-size: 12.5px; color: var(--text-3); }
+.ixresult { display: flex; gap: 8px; align-items: flex-start; margin-top: 14px; font-size: 13.5px; }
+.ixresult:empty { display: none; }
+.ixresult svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.ixresult.ok { color: var(--ok); }
+.ixresult.bad { color: var(--bad); }
+@media (max-width: 700px) { .sact { flex-wrap: wrap; justify-content: flex-end; } .sact .ixbtn { order: -1; } }

@@ -721,6 +721,7 @@ async function pageSettings(main, section) {
       other: SVG('<path d="M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M9 12h6M12 9v6"/>'),
     };
     const PENCIL = SVG('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/>');
+    const KEY = SVG('<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l3 3M14 9l2 2"/>');
     const LINK = SVG('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>');
     const fmtDate = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
     const when = (v, i) => {
@@ -752,6 +753,7 @@ async function pageSettings(main, section) {
         </div>
         ${when(v, i)}
         <div class="sact">
+          ${v.indexerId ? `<button class="btn sm ixbtn" data-ix="${v.indexerId}" aria-label="Indexer settings for ${esc(v.name)}"${tip("API key, on/off and daily limits")}>${KEY} Settings</button>` : ""}
           <button class="btn sm sq" data-edit="${i}" aria-label="Edit ${esc(v.name)}"${tip(v.id ? "Edit" : "Add details")}>${PENCIL}</button>
           ${v.url ? `<a class="btn sm sq" href="${esc(v.url)}" target="_blank" rel="noopener" aria-label="Open account page"${tip("Open account page")}>${LINK}</a>` : ""}
           ${v.source === "You" ? `<button class="btn sm sq" data-del="${v.id}" aria-label="Remove"${tip("Remove")}>${I.trash}</button>` : ""}
@@ -799,6 +801,49 @@ async function pageSettings(main, section) {
         } catch (err) { toast(err.message, "error"); busy(e.currentTarget, false); }
       });
     };
+    // Indexer settings: new API key, on/off and daily limits, saved to Prowlarr.
+    const ixEditor = async (id, done) => {
+      let v;
+      try { v = await api(`/indexers/${id}`); } catch (e) { toast(e.message, "error"); return; }
+      const num = (x) => (x ? String(x) : "");
+      const m = modal(`<h2 style="margin-top:0">${esc(v.name)}</h2>
+        <p class="small dim" style="margin-top:-6px">Changes are tested and saved in Prowlarr, then sent to Radarr and Sonarr straight away.</p>
+        <div class="subform ixform">
+          <label class="ixon wide"><input type="checkbox" data-x="enabled" ${v.enabled ? "checked" : ""}><span><b>Use this indexer</b><i>Turn off to stop Radarr and Sonarr searching or downloading from it.</i></span></label>
+          ${v.keyField ? `<label class="field wide"><span>API key</span>
+            <input type="password" data-x="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${v.hasKey ? "Leave empty to keep the current key (" + esc(v.keyHint) + ")" : "Paste your API key"}">
+            <small class="dim">Find it on your account or profile page on ${esc(v.name)}'s website, often called "API" or "RSS/API key".</small>
+            <button type="button" class="btn sm ghost ixshow" data-show>Show</button></label>`
+          : `<div class="notice wide">This indexer signs in another way. Change its login in Prowlarr.</div>`}
+          <label class="field"><span>Downloads a day</span><input data-x="grabLimit" type="number" min="0" inputmode="numeric" value="${num(v.grabLimit)}" placeholder="No limit"><small class="dim">Stops a runaway loop getting the account flagged. 100 is plenty.</small></label>
+          <label class="field"><span>Searches a day</span><input data-x="queryLimit" type="number" min="0" inputmode="numeric" value="${num(v.queryLimit)}" placeholder="No limit"><small class="dim">Set it to your plan's API limit, or leave empty.</small></label>
+          <label class="field wide"><span>Order</span><input data-x="priority" type="number" min="1" max="50" inputmode="numeric" value="${v.priority || 25}"><small class="dim">1 to 50. Lower numbers are tried first when the same release is on more than one indexer.</small></label>
+        </div>
+        <div class="ixresult" aria-live="polite"></div>
+        <div class="row" style="margin-top:20px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-close>Cancel</button><button class="btn" id="ixTest">Test</button><button class="btn primary" id="ixSave">Save</button></div>`);
+      const el = (k) => qs(`[data-x="${k}"]`, m.el);
+      const res = qs(".ixresult", m.el);
+      const show = qs("[data-show]", m.el);
+      if (show) show.addEventListener("click", () => { const k = el("apiKey"); k.type = k.type === "password" ? "text" : "password"; show.textContent = k.type === "password" ? "Show" : "Hide"; });
+      const lim = (k) => { const n = parseInt(el(k).value, 10); return n > 0 ? n : null; };
+      const body = () => ({ enabled: el("enabled").checked, apiKey: el("apiKey") ? el("apiKey").value.trim() : "", grabLimit: lim("grabLimit"), queryLimit: lim("queryLimit"), priority: parseInt(el("priority").value, 10) || 25 });
+      const say = (ok, msg) => { res.className = "ixresult " + (ok ? "ok" : "bad"); res.innerHTML = `${ok ? I.check : I.warn} ${esc(msg)}`; };
+      qs("#ixTest", m.el).addEventListener("click", async (e) => {
+        busy(e.currentTarget, true, "Testing…"); res.className = "ixresult"; res.textContent = "";
+        try { await api(`/indexers/${id}/test`, { method: "POST", body: body() }); say(true, `${v.name} works with this key.`); }
+        catch (err) { say(false, err.message); }
+        busy(e.currentTarget, false);
+      });
+      qs("#ixSave", m.el).addEventListener("click", async (e) => {
+        const b = body();
+        if (b.enabled && !b.apiKey && v.keyField && !v.hasKey) { say(false, "Paste the API key first."); return; }
+        busy(e.currentTarget, true, b.enabled ? "Testing and saving…" : "Saving…"); res.className = "ixresult"; res.textContent = "";
+        try {
+          await api(`/indexers/${id}`, { method: "PUT", body: b });
+          m.close(); toast(b.enabled ? `${v.name} saved and working` : `${v.name} turned off`, "ok"); done();
+        } catch (err) { say(false, err.message); busy(e.currentTarget, false); }
+      });
+    };
     const load = async () => {
       let d;
       try { d = await api("/subscriptions"); } catch (e) { panel.innerHTML = `<div class="notice error">${esc(e.message)}</div>`; return; }
@@ -822,6 +867,7 @@ async function pageSettings(main, section) {
       usenetReport(qs("#ureport"));
       qs("#subAdd").addEventListener("click", () => editor({ source: "You", kind: "indexer", plan: "yearly", currency: "GBP" }, load));
       qsa("[data-edit]", panel).forEach((b) => b.addEventListener("click", () => editor(items[+b.dataset.edit], load)));
+      qsa("[data-ix]", panel).forEach((b) => b.addEventListener("click", () => ixEditor(+b.dataset.ix, load)));
       qsa("[data-del]", panel).forEach((b) => b.addEventListener("click", async () => {
         if (!confirm("Remove this subscription?")) return;
         try { await api(`/subscriptions/${b.dataset.del}`, { method: "DELETE" }); toast("Removed", "ok"); load(); } catch (e) { toast(e.message, "error"); }
