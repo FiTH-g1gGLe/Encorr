@@ -394,8 +394,17 @@ func usenetTips(rep *UsenetReport) []string {
 	}
 	if missing >= 20 && missing*100/failed >= 50 {
 		t := fmt.Sprintf("%d of the %d failed downloads in the last 90 days were missing pieces on your news servers (usually taken down after upload). That's a news server problem, not an indexer one.", missing, failed)
-		if oneNetwork != "" {
+		var backups []string // servers that aren't on the main network
+		for _, sv := range rep.Servers {
+			if sv.Enabled && (oneNetwork == "" || sv.Network != oneNetwork) {
+				backups = append(backups, sv.Label)
+			}
+		}
+		switch {
+		case oneNetwork != "" && len(backups) == 0:
 			t += fmt.Sprintf(" All your servers are on the %s network, so a small block on a different network is what rescues these.", oneNetwork)
+		case len(backups) > 0:
+			t += " " + joinAnd(backups) + " fill gaps from outside your main network; what's left was missing everywhere."
 		}
 		tips = append(tips, t)
 	}
