@@ -1964,7 +1964,8 @@ func TestEndToEnd(t *testing.T) {
 		}
 		if il.Results[0].Status != store.IssueResolved || il.Open != 0 {
 			t.Fatalf("the new copy arriving should close it: %+v", il.Results[0])
-		}		// Sorted problems can be cleared off the list (open ones stay).
+		}
+		// Sorted problems can be cleared off the list (open ones stay).
 		owner.ok("POST", "/issues/clear", map[string]any{}, nil)
 		il.Results = nil
 		owner.ok("GET", "/issues", nil, &il)
@@ -1973,6 +1974,9 @@ func TestEndToEnd(t *testing.T) {
 				t.Fatalf("cleared problems are gone: %+v", x)
 			}
 		}
+
+		// As the next Plex scan would (the fake's title search is fussy).
+		a.markAvailable(srcPlex, store.TypeMovie, tm, "m"+itoa(tm), nil)
 
 		var is2 store.Issue
 		friend.ok("POST", "/issues", map[string]any{"type": "movie", "tmdbId": tm, "kind": "subtitles"}, &is2)
