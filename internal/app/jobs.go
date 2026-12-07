@@ -1062,9 +1062,11 @@ func (a *App) jobNudge(ctx context.Context) (string, error) {
 		// since start, Encorr can't tell, so it waits.
 		busy := !a.queueSeen[it.svc] || len(a.downloads[it.svc][it.id]) > 0
 		recent := time.Since(a.nudged[k]) < nudgeEvery
+		mi, known := a.movieInfo[it.id]
+		notOut := it.svc == "radarr" && known && mi.NotOut()
 		a.mu.Unlock()
-		if busy || recent {
-			continue
+		if busy || recent || notOut {
+			continue // not out yet: nothing real to find until its home release
 		}
 		var c *arr.Client
 		body := map[string]any{}
@@ -1094,6 +1096,45 @@ func (a *App) jobNudge(ctx context.Context) (string, error) {
 	return msg, nil
 }
 
+// waitForHomeRelease makes Radarr wait for the digital/Blu-ray release of
+// films people requested that aren't out yet. Grabbing from the cinema date
+// only finds camcorder copies and fakes (the cartoon "Street Fighter").
+func (a *App) waitForHomeRelease(ctx context.Context, c *arr.Client, info map[int]arr.MovieInfo) string {
+	want := map[int]bool{}
+	a.Store.Read(func(d *store.Data) {
+		for _, r := range d.Requests {
+			if r.Status != store.ReqApproved {
+				continue
+			}
+			if m := d.MediaByID(r.MediaID); m != nil && m.Type == store.TypeMovie && m.ExternalID != 0 {
+				want[m.ExternalID] = true
+			}
+		}
+	})
+	var fixed []string
+	for id := range want {
+		mi, ok := info[id]
+		if !ok || !mi.NotOut() || mi.MinimumAvailability == "released" || mi.MinimumAvailability == "" {
+			continue
+		}
+		var raw map[string]any
+		if err := c.GetJSON(ctx, "/movie/"+strconv.Itoa(id), &raw); err != nil {
+			continue
+		}
+		raw["minimumAvailability"] = "released"
+		if err := c.PutJSON(ctx, "/movie/"+strconv.Itoa(id), raw); err != nil {
+			continue
+		}
+		fixed = append(fixed, canon(raw["title"]))
+	}
+	if len(fixed) == 0 {
+		return ""
+	}
+	sort.Strings(fixed)
+	a.activity("action", "Waiting for the home release", strings.Join(fixed, ", ")+": Radarr will start looking when "+plural(len(fixed), "it's", "they're")+" out to buy or rent, not while only in cinemas.")
+	return "waiting for home release: " + strings.Join(fixed, ", ")
+}
+
 // jobArrInfo keeps release dates (films) and next-episode dates (shows) from
 // Radarr/Sonarr, so In progress can say "out on 1 Dec" instead of "looking".
 func (a *App) jobArrInfo(ctx context.Context) (string, error) {
@@ -1111,6 +1152,9 @@ func (a *App) jobArrInfo(ctx context.Context) (string, error) {
 			a.movieInfo = m
 			a.mu.Unlock()
 			msgs = append(msgs, fmt.Sprintf("%d films", len(list)))
+			if n := a.waitForHomeRelease(ctx, c, m); n != "" {
+				msgs = append(msgs, n)
+			}
 		}
 	}
 	if c := a.Sonarr(); c != nil {

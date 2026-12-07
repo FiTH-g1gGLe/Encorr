@@ -1775,7 +1775,10 @@ func (a *App) describeOpen(ro *requestOut, m *store.Media) {
 	mi, hasMovie := a.movieInfo[m.ExternalID]
 	si, hasShow := a.showInfo[m.ExternalID]
 	a.mu.Unlock()
-	notOut := hasMovie && !mi.IsAvailable && !mi.HasFile && mi.Status != "" && mi.Status != "released"
+	// Not out until there's a home (digital or Blu-ray) release, even if
+	// Radarr was told to grab from the cinema date: cinema "copies" are
+	// camcorder recordings or fakes.
+	notOut := hasMovie && mi.NotOut()
 	if ro.Type == store.TypeMovie && notOut {
 		for _, t := range []time.Time{mi.DigitalRelease, mi.PhysicalRelease} {
 			if !t.IsZero() && (ro.Release == nil || t.Before(*ro.Release)) {

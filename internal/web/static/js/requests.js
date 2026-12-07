@@ -93,8 +93,12 @@ function reqInfoHTML(r) {
   }
   if (r.state === "finishing") return box("live", `<span class="spinner sm"></span>`, STAGE_TEXT[p.stage] || `Adding it to ${BOTH() ? "your library" : LIB()}`, "Almost there");
   if (r.state === "waiting") {
-    const main = r.release ? `Out to watch at home ${esc(niceDate(r.release))}` : r.nextAiring ? `Next episode ${esc(niceDate(r.nextAiring))}` : "Not released yet";
-    return box("wait", I.calendar, main, "It downloads by itself when it's out");
+    const film = r.type !== "tv";
+    const main = r.release ? `Out to watch at home ${esc(niceDate(r.release))}` : r.nextAiring ? `Next episode ${esc(niceDate(r.nextAiring))}` : film ? "Not out to watch at home yet" : "Not released yet";
+    const sub = !film ? "It downloads by itself when it's out"
+      : r.release ? "Searching starts that day, so you get the proper copy, not a cinema recording or a fake"
+      : "No home release date yet. Searching starts once it's out to buy or rent";
+    return box("wait", I.calendar, main, sub);
   }
   if (r.state === "searching") {
     const next = r.nextSearch ? `Looks again by itself at ${esc(timeOfDay(r.nextSearch))}` : "Looks again by itself every 12 hours";
