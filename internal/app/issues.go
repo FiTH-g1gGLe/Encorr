@@ -177,14 +177,16 @@ func (a *App) hIssues(w http.ResponseWriter, r *http.Request, u *store.User) {
 			}
 			if x.Status != store.IssueResolved {
 				open++
-			} else if time.Since(x.Updated) > 7*24*time.Hour {
-				continue
+			} else if x.Cleared || time.Since(x.Updated) > 24*time.Hour {
+				continue // sorted ones drop off after a day, or when cleared
 			}
 			name := ""
 			if rep := d.UserByID(x.ReportedBy); rep != nil {
 				name = rep.Username
 			}
-			out = append(out, issueOut{Issue: x, KindName: issueKinds[x.Kind], Reporter: name, Mine: x.ReportedBy == u.ID,
+			c := *x // a copy: it's sent after the lock is released
+			c.Events = append([]store.Event(nil), x.Events...)
+			out = append(out, issueOut{Issue: &c, KindName: issueKinds[x.Kind], Reporter: name, Mine: x.ReportedBy == u.ID,
 				CanReplace: admin && x.Status == store.IssueOpen && canReplace[x.Type]})
 		}
 	})
@@ -542,4 +544,21 @@ func (a *App) replacementHere(ctx context.Context, app string, arrID, season, ep
 		}
 	}
 	return true
+}
+
+// hClearIssues takes sorted problems off the list (the reporter's own, or
+// everyone's for the owner). Open ones are never touched.
+func (a *App) hClearIssues(w http.ResponseWriter, r *http.Request, u *store.User) {
+	admin := u.Role == store.RoleAdmin
+	n := 0
+	_ = a.Store.Update(func(d *store.Data) error {
+		for _, x := range d.Issues {
+			if x.Status == store.IssueResolved && !x.Cleared && (admin || x.ReportedBy == u.ID) {
+				x.Cleared = true
+				n++
+			}
+		}
+		return nil
+	})
+	writeJSON(w, 200, map[string]any{"cleared": n})
 }

@@ -91,6 +91,8 @@ type Issue struct {
 	ReportedBy int       `json:"reportedBy"`
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
+	// Cleared: a sorted problem the user has cleared off the list.
+	Cleared bool `json:"cleared,omitempty"`
 	// ArrApp and ArrID say which Radarr film or Sonarr show is being
 	// replaced, so the issue closes itself when the new copy arrives.
 	ArrApp string  `json:"arrApp,omitempty"`

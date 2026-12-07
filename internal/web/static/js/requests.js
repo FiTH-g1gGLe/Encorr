@@ -441,7 +441,7 @@ async function loadIssues() {
   const STATUS = { open: ["Waiting for the owner", "open"], replacing: ["Getting a new copy", "replacing"], resolved: ["Sorted", "resolved"] };
   const scope = (i) => i.type !== "tv" || !i.season ? "" : i.episode ? `S${String(i.season).padStart(2, "0")}E${String(i.episode).padStart(2, "0")}` : `Season ${i.season}`;
   box.innerHTML = `<section class="glass issues">
-    <div class="ihead"><h2>${I.flag} ${admin ? "Problems reported" : "Problems you reported"}</h2><span class="small dim">${r.open ? `${r.open} waiting` : "All sorted"}</span></div>
+    <div class="ihead"><h2>${I.flag} ${admin ? "Problems reported" : "Problems you reported"}</h2><span class="row" style="gap:10px"><span class="small dim">${r.open ? `${r.open} waiting` : "All sorted"}</span>${r.results.some((i) => i.status === "resolved") ? `<button class="btn sm ghost" id="iclear"${tip("Take sorted problems off the list (they also go by themselves after a day)")}>Clear sorted</button>` : ""}</span></div>
     ${r.results.map((i) => {
       const [label, cls] = STATUS[i.status] || [i.status, ""];
       const last = (i.events || []).slice(-1)[0];
@@ -468,6 +468,12 @@ async function loadIssues() {
     try { const res = await api(`/issues/${b.dataset.irep}/replace`, { method: "POST", body: {} }); toast(res.message || "Getting a new copy", "ok"); await loadIssues(); refreshPending(); window.dispatchEvent(new Event("focus")); }
     catch (e) { toast(e.message, "error"); busy(b, false); }
   }));
+  const clr = qs("#iclear", box);
+  if (clr) clr.addEventListener("click", async () => {
+    busy(clr, true, "Clearing…");
+    try { await api("/issues/clear", { method: "POST", body: {} }); await loadIssues(); }
+    catch (err) { toast(err.message, "error"); busy(clr, false); }
+  });
   qsa("[data-ires]", box).forEach((b) => b.addEventListener("click", async () => {
     let reply = "";
     if (!b.dataset.mine) {

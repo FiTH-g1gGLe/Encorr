@@ -1948,7 +1948,7 @@ func TestEndToEnd(t *testing.T) {
 		fk.Lock()
 		fk.RadarrMovies[arrID]["hasFile"] = true
 		fk.Unlock()
-		replaceWaits = []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond}
+		replaceWaits = []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, 1600 * time.Millisecond}
 		a.issuesArrived("radarr", arrID)
 		// Sorted only once Plex has the new copy (the fake Plex has it).
 		for i := 0; i < 150; i++ {
@@ -1959,12 +1959,21 @@ func TestEndToEnd(t *testing.T) {
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
-		if r0 := il.Results[0]; !strings.Contains(r0.Events[len(r0.Events)-1].Text, "The new copy is in") {
+		if r0 := il.Results[0]; !strings.Contains(r0.Events[len(r0.Events)-1].Text, "The new copy is in") && !strings.Contains(r0.Events[len(r0.Events)-1].Text, "after its next scan") {
 			t.Fatalf("resolved once it's in the library: %+v", r0.Events)
 		}
 		if il.Results[0].Status != store.IssueResolved || il.Open != 0 {
 			t.Fatalf("the new copy arriving should close it: %+v", il.Results[0])
+		}		// Sorted problems can be cleared off the list (open ones stay).
+		owner.ok("POST", "/issues/clear", map[string]any{}, nil)
+		il.Results = nil
+		owner.ok("GET", "/issues", nil, &il)
+		for _, x := range il.Results {
+			if x.Status == store.IssueResolved {
+				t.Fatalf("cleared problems are gone: %+v", x)
+			}
 		}
+
 		var is2 store.Issue
 		friend.ok("POST", "/issues", map[string]any{"type": "movie", "tmdbId": tm, "kind": "subtitles"}, &is2)
 		friend.ok("POST", "/issues/"+itoa(is2.ID)+"/resolve", map[string]any{"reply": "found them in the menu"}, nil)

@@ -41,6 +41,7 @@ func (a *App) Handler(static fs.FS) http.Handler {
 	api("POST /api/v1/update/install", a.admin(a.hInstallUpdate))
 	api("GET /api/v1/issues", a.user(a.hIssues))
 	api("POST /api/v1/issues", a.user(a.hReportIssue))
+	api("POST /api/v1/issues/clear", a.user(a.hClearIssues))
 	api("POST /api/v1/issues/{id}/replace", a.admin(a.hReplaceIssue))
 	api("POST /api/v1/issues/{id}/resolve", a.user(a.hResolveIssue))
 	api("PATCH /api/v1/me", a.user(a.hUpdateMe))
