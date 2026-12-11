@@ -49,8 +49,34 @@ document.addEventListener("keydown", (e) => {
 
 window.addEventListener("hashchange", () => { if (state.user && state.status && state.status.setupComplete) route(); });
 
+// Remember how far down each page was scrolled, in its own history entry,
+// so going Back to a list lands where you left it, not at the top.
+let saveScrollT;
+window.addEventListener("scroll", () => {
+  clearTimeout(saveScrollT);
+  saveScrollT = setTimeout(() => { try { history.replaceState({ ...(history.state || {}), y: Math.round(window.scrollY) }, ""); } catch (_) { /* ignore */ } }, 150);
+}, { passive: true });
+
+// restoreScroll keeps trying for a few seconds while the page (and any
+// "keep scrolling for more" pages) loads, and gives up as soon as the
+// person scrolls or taps themselves.
+function restoreScroll(y) {
+  const start = Date.now();
+  let stop = false;
+  const cancel = () => { stop = true; };
+  ["wheel", "touchstart", "keydown", "mousedown"].forEach((ev) => window.addEventListener(ev, cancel, { once: true, passive: true }));
+  const tick = () => {
+    if (stop || Date.now() - start > 8000) return;
+    window.scrollTo(0, y);
+    if (Math.abs(window.scrollY - y) > 4) setTimeout(tick, 120);
+  };
+  setTimeout(tick, 60);
+}
+
 function route() {
   if (!qs("main")) renderShell();
+  clearTimeout(saveScrollT); // a scroll save meant for the page we just left
+  const backTo = history.state && typeof history.state.y === "number" ? history.state.y : 0;
   qsa(".modal-bg").forEach((m) => m.remove()); // a pop-up never outlives its page
   clearTimers();
   setBackdrop(null);
@@ -66,6 +92,8 @@ function route() {
     discover: () => pageDiscover(main, params.get("q") || "", params.get("focus") === "1"),
     search: () => pageDiscover(main, params.get("q") || "", true),
     browse: () => pageBrowse(main, decodeURIComponent(parts.slice(1).join("/"))),
+    films: () => pageType(main, "movie", params),
+    tv: () => pageType(main, "tv", params),
     collection: () => pageCollection(main, parts[1]),
     title: () => pageTitle(main, parts[1], parts[2]),
     requests: () => pageRequests(main, params.get("filter")),
@@ -74,6 +102,7 @@ function route() {
     profile: () => pageProfile(main),
   };
   (pages[page] || pages.discover)();
+  if (backTo > 0) restoreScroll(backTo);
 }
 
 function renderShell() {
@@ -84,6 +113,8 @@ function renderShell() {
     <nav class="nav" aria-label="Main">
       <a href="#/discover" class="brand" aria-label="Encorr home">${LOCKUP(30)}</a>
       <a class="item" data-page="discover" href="#/discover"${tip("What's popular, trending and coming soon")}>${I.discover}<span class="label">Home</span></a>
+      <a class="item wideonly" data-page="films" href="#/films"${tip("Every film: search, and filter by genre, year or actor")}>${RI.film}<span class="label">Films</span></a>
+      <a class="item wideonly" data-page="tv" href="#/tv"${tip("Every TV show: search, and filter by genre, year, actor or channel")}>${RI.tv}<span class="label">TV</span></a>
       <a class="item" data-page="requests" href="#/requests"${tip("Everything asked for, and where it's up to")}>${I.requests}<span class="label">${admin ? "Requests" : "My requests"}</span><span class="badge" id="pendingBadge" hidden title="Waiting for your approval"></span></a>
       ${admin ? `<a class="item" data-page="users" href="#/users"${tip("Make accounts and choose what people can do")}>${I.users}<span class="label">People</span></a>
       <a class="item" data-page="settings" href="#/settings"${tip("Plex, Jellyfin, Radarr, Sonarr, SABnzbd, Discord and more")}>${I.settings}<span class="label">Settings</span></a>` : ""}

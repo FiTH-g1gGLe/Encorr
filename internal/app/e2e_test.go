@@ -1525,6 +1525,45 @@ func TestEndToEnd(t *testing.T) {
 		}
 	}
 
+	// 42d. Films and TV tabs: everything of one type, with filters.
+	{
+		var bp struct {
+			Results    []map[string]any `json:"results"`
+			TotalPages int              `json:"totalPages"`
+		}
+		friend.ok("GET", "/browse/movie?sort=top&genre=18&from=2010&to=2019", nil, &bp)
+		if len(bp.Results) == 0 || bp.Results[0]["type"] != "movie" {
+			t.Fatalf("films tab: %+v", bp)
+		}
+		bp.Results = nil
+		friend.ok("GET", "/browse/tv?person=31", nil, &bp)
+		if len(bp.Results) == 0 || bp.Results[0]["type"] != "tv" {
+			t.Fatalf("TV with an actor: %+v", bp)
+		}
+		bp.Results = nil
+		friend.ok("GET", "/browse/movie?q=lighthouse", nil, &bp)
+		for _, r := range bp.Results {
+			if !strings.Contains(strings.ToLower(fmt.Sprint(r["title"])), "lighthouse") || r["type"] != "movie" {
+				t.Fatalf("search within films only: %v", r)
+			}
+		}
+		if code, _ := friend.call("GET", "/browse/people", nil, nil); code != 404 {
+			t.Fatal("films or TV only")
+		}
+		var opt map[string]any
+		friend.ok("GET", "/browse/tv/options", nil, &opt)
+		if g, _ := opt["genres"].([]any); len(g) == 0 || opt["channels"] == nil {
+			t.Fatalf("TV filter options: %v", opt)
+		}
+		var ac struct {
+			Results []map[string]any `json:"results"`
+		}
+		friend.ok("GET", "/actors?q=tom", nil, &ac)
+		if len(ac.Results) != 2 || ac.Results[0]["name"] != "Tom Hanks" {
+			t.Fatalf("actor finder, actors first: %v", ac.Results)
+		}
+	}
+
 	// 42c. Autopilot for indexer order: off by default, switchable, and the
 	// daily job leaves a fine order alone.
 	{

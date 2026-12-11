@@ -539,6 +539,13 @@ func (s *Stack) tmdb(w http.ResponseWriter, r *http.Request, p string) {
 		writeJSON(w, map[string]any{"results": []any{map[string]any{"id": 31, "name": "Tom Hanks", "known_for_department": "Acting"}}})
 	case p == "/person/31":
 		writeJSON(w, map[string]any{"id": 31, "name": "Tom Hanks"})
+	case p == "/genre/movie/list", p == "/genre/tv/list":
+		writeJSON(w, map[string]any{"genres": []any{map[string]any{"id": 18, "name": "Drama"}, map[string]any{"id": 35, "name": "Comedy"}, map[string]any{"id": 9648, "name": "Mystery"}}})
+	case p == "/search/person":
+		writeJSON(w, map[string]any{"results": []any{map[string]any{"id": 31, "name": "Tom Hanks", "known_for_department": "Acting", "profile_path": "/th.jpg"},
+			map[string]any{"id": 32, "name": "Tom Hanks Jr", "known_for_department": "Directing"}}})
+	case p == "/person/31/tv_credits":
+		writeJSON(w, map[string]any{"cast": shows})
 	case p == "/search/movie", p == "/search/tv":
 		q := strings.ToLower(r.URL.Query().Get("query"))
 		var out []any

@@ -21,7 +21,7 @@ async function pageDiscover(main, q = "", focus = false) {
   const hello = hr < 12 ? "Morning" : hr < 18 ? "Afternoon" : "Evening";
   let seenHow = false;
   try { seenHow = localStorage.getItem("encorr.how") === "1"; } catch (_) {}
-  main.innerHTML = `
+  main.innerHTML = `${homeTabs("discover")}
     <section class="welcome">
       <h1>${hello}, ${esc(state.user.username)}</h1><p class="muted lead">What do you fancy watching?</p>
       <form class="searchbar big" id="homeSearch" role="search">${I.search}<input type="search" id="hq" placeholder="Search for a film or TV show" autocomplete="off" aria-label="Search for a film or TV show" value="${esc(q)}"><button class="btn primary" type="submit">Search</button></form>
@@ -153,6 +153,154 @@ async function pageDiscover(main, q = "", focus = false) {
   const restart = () => { clearInterval(spin); if (slides.length > 1 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) { spin = setInterval(() => { if (!paused && !document.hidden) show(at + 1); }, 8000); state.timers.push(spin); } };
   show(0);
   restart();
+}
+
+// ---------- Home / Films / TV switch (phones: the side menu has them on bigger screens) ----------
+function homeTabs(active) {
+  const t = (page, label) => `<a href="#/${page}" class="${active === page ? "on" : ""}"${active === page ? ' aria-current="page"' : ""}>${label}</a>`;
+  return `<nav class="hometabs" aria-label="Browse">${t("discover", "Home")}${t("films", "Films")}${t("tv", "TV")}</nav>`;
+}
+
+// ---------- Films / TV tabs: everything of one type, with search and filters ----------
+const DECADES = [2020, 2010, 2000, 1990, 1980, 1970, 1960, 1950];
+async function pageType(main, type, params) {
+  const film = type === "movie";
+  const page = film ? "films" : "tv";
+  const noun = film ? "films" : "shows";
+  const f = {
+    q: params.get("q") || "", genre: params.get("genre") || "", years: params.get("years") || "",
+    person: params.get("person") || "", pname: params.get("pname") || "", network: params.get("network") || "",
+    sort: params.get("sort") || "popular", hide: params.get("hide") === "1",
+  };
+  document.title = (film ? "Films" : "TV") + " · Encorr";
+  const thisYear = new Date().getFullYear();
+  const yearOpts = [`<option value="">Any year</option>`,
+    ...Array.from({ length: 6 }, (_, i) => thisYear - i).map((y) => `<option value="${y}">${y}</option>`),
+    ...DECADES.map((d) => `<option value="${d}s">${d}s</option>`), `<option value="old">Before 1950</option>`].join("");
+  main.innerHTML = `${homeTabs(page)}
+    <div class="page-head"><div><h1>${film ? "Films" : "TV shows"}</h1><div class="muted">Every ${film ? "film" : "show"}. Search, or narrow it down with the filters.</div></div></div>
+    <form class="searchbar" id="tq" role="search">${I.search}<input type="search" id="tqi" placeholder="Search ${noun}" autocomplete="off" aria-label="Search ${noun}" value="${esc(f.q)}"></form>
+    <div class="tfilters">
+      <label class="tf"><span>Genre</span><select id="fgenre"><option value="">Any genre</option></select></label>
+      <label class="tf"><span>Year</span><select id="fyears">${yearOpts}</select></label>
+      ${film ? "" : `<label class="tf"><span>Channel</span><select id="fnet"><option value="">Any channel</option></select></label>`}
+      <div class="tf tactor"><span>Actor</span><div class="awrap">
+        <input id="factor" type="search" autocomplete="off" placeholder="Any actor" value="${esc(f.pname)}" aria-label="Filter by actor">
+        <div class="apick" id="apick" hidden></div></div></div>
+      <label class="tf"><span>Sort</span><select id="fsort">
+        <option value="popular">Most popular</option><option value="top">Top rated</option><option value="new">Newest</option><option value="az">A to Z</option></select></label>
+      <label class="tf thide"><input type="checkbox" id="fhide" ${f.hide ? "checked" : ""}><span>Hide ones I've got</span></label>
+      <button type="button" class="btn sm ghost" id="fclear" hidden>Clear filters</button>
+    </div>
+    <div class="grid" id="tgrid"></div>
+    <div id="tmore" class="more-loader"><span class="spinner"></span></div>`;
+  const grid = qs("#tgrid"), more = qs("#tmore");
+  const sel = (id, v) => { const e = qs(id); if (e) e.value = v; };
+  sel("#fyears", f.years); sel("#fsort", f.sort);
+
+  // Filter choices (genres, channels) arrive from TMDB.
+  api(`/browse/${type}/options`).then((o) => {
+    const g = qs("#fgenre"); if (!g) return;
+    g.insertAdjacentHTML("beforeend", (o.genres || []).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(""));
+    g.value = f.genre;
+    const n = qs("#fnet");
+    if (n) { n.insertAdjacentHTML("beforeend", (o.channels || []).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")); n.value = f.network; }
+  }).catch(() => {});
+
+  // Keep the filters in the address, so Back (and sharing a link) brings them back.
+  const keepInURL = () => {
+    const p = new URLSearchParams();
+    for (const k of ["q", "genre", "years", "person", "pname", "network"]) if (f[k]) p.set(k, f[k]);
+    if (f.sort !== "popular") p.set("sort", f.sort);
+    if (f.hide) p.set("hide", "1");
+    const h = `#/${page}${p.toString() ? "?" + p : ""}`;
+    try { history.replaceState({ y: 0 }, "", h); } catch (_) { /* ignore */ }
+    qs("#fclear").hidden = !(f.genre || f.years || f.person || f.network || f.sort !== "popular" || f.hide || f.q);
+  };
+  const yearsToRange = (v) => {
+    if (!v) return {};
+    if (v === "old") return { to: 1949 };
+    if (v.endsWith("s")) { const d = parseInt(v, 10); return { from: d, to: d + 9 }; }
+    return { from: v, to: v };
+  };
+
+  let pageNo = 0, pages = 1, loading = false, gen = 0, shown = 0;
+  const next = async () => {
+    if (loading || pageNo >= pages) return;
+    loading = true;
+    const mine = gen;
+    try {
+      const r = yearsToRange(f.years);
+      const p = new URLSearchParams({ page: pageNo + 1 });
+      if (f.q) p.set("q", f.q);
+      if (f.genre) p.set("genre", f.genre);
+      if (r.from) p.set("from", r.from);
+      if (r.to) p.set("to", r.to);
+      if (f.person) p.set("person", f.person);
+      if (f.network) p.set("network", f.network);
+      p.set("sort", f.sort);
+      const d = await api(`/browse/${type}?${p}`);
+      if (mine !== gen || !qs("#tgrid")) return;
+      pageNo++;
+      pages = d.totalPages || 1;
+      const list = f.hide ? d.results.filter((c) => c.status !== "available") : d.results;
+      shown += list.length;
+      grid.insertAdjacentHTML("beforeend", list.map(card).join(""));
+      if (pageNo >= pages || !d.results.length) more.innerHTML = shown ? `<span class="dim">That's everything</span>` : `<div class="empty">Nothing matches. Try fewer filters.</div>`;
+    } catch (e) {
+      if (mine !== gen) return;
+      more.innerHTML = `<div class="notice error">${esc(e.message)}</div>`;
+      pages = 0;
+    } finally { if (mine === gen) loading = false; }
+    if (mine === gen && pageNo < pages && more.getBoundingClientRect().top < window.innerHeight + 400) next();
+  };
+  const reload = () => {
+    gen++; loading = false; pageNo = 0; pages = 1; shown = 0;
+    grid.innerHTML = ""; more.innerHTML = `<span class="spinner"></span>`;
+    keepInURL();
+    next();
+  };
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) next(); }, { rootMargin: "600px" });
+  io.observe(more);
+  const stop = () => { io.disconnect(); window.removeEventListener("hashchange", stop); };
+  window.addEventListener("hashchange", stop);
+
+  // Search as you type (after a pause), or on Enter.
+  let qt;
+  const qi = qs("#tqi");
+  qi.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => { f.q = qi.value.trim(); reload(); }, 450); });
+  qs("#tq").addEventListener("submit", (e) => { e.preventDefault(); clearTimeout(qt); f.q = qi.value.trim(); qi.blur(); reload(); });
+  const on = (id, k) => { const e = qs(id); if (e) e.addEventListener("change", () => { f[k] = e.value; reload(); }); };
+  on("#fgenre", "genre"); on("#fyears", "years"); on("#fnet", "network"); on("#fsort", "sort");
+  qs("#fhide").addEventListener("change", (e) => { f.hide = e.target.checked; reload(); });
+  qs("#fclear").addEventListener("click", () => {
+    Object.assign(f, { q: "", genre: "", years: "", person: "", pname: "", network: "", sort: "popular", hide: false });
+    qi.value = ""; ["#fgenre", "#fyears", "#fnet"].forEach((id) => sel(id, "")); sel("#fsort", "popular");
+    qs("#fhide").checked = false; qs("#factor").value = "";
+    reload();
+  });
+
+  // Actor: type a name, pick from the list.
+  const ai = qs("#factor"), pick = qs("#apick");
+  let at;
+  const choose = (id, name) => { f.person = id; f.pname = name; ai.value = name; pick.hidden = true; reload(); };
+  ai.addEventListener("input", () => {
+    clearTimeout(at);
+    const v = ai.value.trim();
+    if (!v) { pick.hidden = true; if (f.person) choose("", ""); return; }
+    at = setTimeout(async () => {
+      let r;
+      try { r = await api(`/actors?q=${encodeURIComponent(v)}`); } catch (_) { return; }
+      if (ai.value.trim() !== v) return;
+      pick.innerHTML = r.results.length ? r.results.map((p) => `<button type="button" data-pid="${p.id}" data-pn="${esc(p.name)}">${p.profile ? `<img src="${esc(img(p.profile, "w92"))}" alt="">` : `<span class="ph">${esc(p.name.slice(0, 1))}</span>`}<span>${esc(p.name)}${p.department && p.department !== "Acting" ? ` <i>${esc(p.department)}</i>` : ""}</span></button>`).join("") : `<div class="dim small" style="padding:10px">No one by that name</div>`;
+      pick.hidden = false;
+      qsa("[data-pid]", pick).forEach((b) => b.addEventListener("click", () => choose(b.dataset.pid, b.dataset.pn)));
+    }, 300);
+  });
+  ai.addEventListener("blur", () => setTimeout(() => { pick.hidden = true; if (!ai.value.trim() && f.person) choose("", ""); else if (f.person) ai.value = f.pname; }, 200));
+
+  keepInURL();
+  next();
 }
 
 // ---------- "see all" for one row ----------
