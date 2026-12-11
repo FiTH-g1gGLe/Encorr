@@ -24,7 +24,16 @@ type Filter struct {
 	Person   int
 	Network  int    // TV only
 	Sort     string // popular (default) | top | new | az
+	Language string // original language, e.g. "en"; "" for any
+	Anime    bool   // include anime (off: left out)
 }
+
+// animeKeyword is TMDB's "anime" keyword.
+const animeKeyword = "210024"
+
+// isAnime spots anime where keywords aren't available (search results,
+// someone's credits): Japanese-language animation.
+func isAnime(r Result) bool { return r.Language == "ja" && hasGenre(r, 16) }
 
 type Genre struct {
 	ID   int    `json:"id"`
@@ -130,6 +139,12 @@ func (c *Client) Browse(ctx context.Context, typ string, f Filter, page int) ([]
 	if f.Network > 0 && typ == "tv" {
 		q.Set("with_networks", strconv.Itoa(f.Network))
 	}
+	if f.Language != "" {
+		q.Set("with_original_language", f.Language)
+	}
+	if !f.Anime {
+		q.Set("without_keywords", animeKeyword)
+	}
 	var p Page
 	if err := c.get(ctx, "/discover/"+typ, q, 30*time.Minute, &p); err != nil {
 		return nil, 0, err
@@ -163,6 +178,12 @@ func (c *Client) browseSearch(ctx context.Context, typ string, f Filter, page in
 }
 
 func matches(r Result, typ string, f Filter) bool {
+	if f.Language != "" && r.Language != "" && r.Language != f.Language {
+		return false
+	}
+	if !f.Anime && isAnime(r) {
+		return false
+	}
 	if f.Genre > 0 {
 		found := false
 		for _, g := range r.GenreIDs {

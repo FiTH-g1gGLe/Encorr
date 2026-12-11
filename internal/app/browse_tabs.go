@@ -24,6 +24,16 @@ var tvChannels = []map[string]any{
 	{"id": 19, "name": "FOX"}, {"id": 64, "name": "Discovery"}, {"id": 1, "name": "Fuji TV"}, {"id": 98, "name": "Crunchyroll"},
 }
 
+// browseLanguages are the original languages offered as a filter.
+var browseLanguages = []map[string]string{
+	{"code": "en", "name": "English"}, {"code": "es", "name": "Spanish"}, {"code": "fr", "name": "French"},
+	{"code": "de", "name": "German"}, {"code": "it", "name": "Italian"}, {"code": "ja", "name": "Japanese"},
+	{"code": "ko", "name": "Korean"}, {"code": "zh", "name": "Chinese"}, {"code": "hi", "name": "Hindi"},
+	{"code": "da", "name": "Danish"}, {"code": "sv", "name": "Swedish"}, {"code": "no", "name": "Norwegian"},
+	{"code": "nl", "name": "Dutch"}, {"code": "pt", "name": "Portuguese"}, {"code": "tr", "name": "Turkish"},
+	{"code": "pl", "name": "Polish"}, {"code": "th", "name": "Thai"},
+}
+
 func browseType(r *http.Request) string {
 	if t := r.PathValue("type"); t == "movie" || t == "tv" {
 		return t
@@ -41,7 +51,15 @@ func (a *App) hBrowse(w http.ResponseWriter, r *http.Request, u *store.User) {
 	q := r.URL.Query()
 	n := func(k string) int { v, _ := strconv.Atoi(q.Get(k)); return max(v, 0) }
 	f := tmdb.Filter{Query: strings.TrimSpace(q.Get("q")), Genre: n("genre"), YearFrom: n("from"), YearTo: n("to"),
-		Person: n("person"), Network: n("network"), Sort: q.Get("sort")}
+		Person: n("person"), Network: n("network"), Sort: q.Get("sort"), Anime: q.Get("anime") == "1"}
+	// Language: English unless asked otherwise ("any" for every language).
+	switch l := strings.ToLower(q.Get("lang")); {
+	case l == "any":
+	case len(l) == 2 && l[0] >= 'a' && l[0] <= 'z' && l[1] >= 'a' && l[1] <= 'z':
+		f.Language = l
+	default:
+		f.Language = "en"
+	}
 	if len(f.Query) > 100 {
 		f.Query = f.Query[:100]
 	}
@@ -65,7 +83,7 @@ func (a *App) hBrowseOptions(w http.ResponseWriter, r *http.Request, u *store.Us
 		fail(w, err)
 		return
 	}
-	out := map[string]any{"genres": genres}
+	out := map[string]any{"genres": genres, "languages": browseLanguages}
 	if typ == "tv" {
 		out["channels"] = tvChannels
 	}

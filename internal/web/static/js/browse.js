@@ -171,6 +171,7 @@ async function pageType(main, type, params) {
     q: params.get("q") || "", genre: params.get("genre") || "", years: params.get("years") || "",
     person: params.get("person") || "", pname: params.get("pname") || "", network: params.get("network") || "",
     sort: params.get("sort") || "popular", hide: params.get("hide") === "1",
+    lang: params.get("lang") || "en", anime: params.get("anime") === "1",
   };
   document.title = (film ? "Films" : "TV") + " · Encorr";
   const thisYear = new Date().getFullYear();
@@ -187,8 +188,10 @@ async function pageType(main, type, params) {
       <div class="tf tactor"><span>Actor</span><div class="awrap">
         <input id="factor" type="search" autocomplete="off" placeholder="Any actor" value="${esc(f.pname)}" aria-label="Filter by actor">
         <div class="apick" id="apick" hidden></div></div></div>
+      <label class="tf"><span>Language</span><select id="flang"><option value="any">Any language</option><option value="en">English</option></select></label>
       <label class="tf"><span>Sort</span><select id="fsort">
         <option value="popular">Most popular</option><option value="top">Top rated</option><option value="new">Newest</option><option value="az">A to Z</option></select></label>
+      <label class="tf thide"><input type="checkbox" id="fanime" ${f.anime ? "checked" : ""}><span>Include anime</span></label>
       <label class="tf thide"><input type="checkbox" id="fhide" ${f.hide ? "checked" : ""}><span>Hide ones I've got</span></label>
       <button type="button" class="btn sm ghost" id="fclear" hidden>Clear filters</button>
     </div>
@@ -196,13 +199,16 @@ async function pageType(main, type, params) {
     <div id="tmore" class="more-loader"><span class="spinner"></span></div>`;
   const grid = qs("#tgrid"), more = qs("#tmore");
   const sel = (id, v) => { const e = qs(id); if (e) e.value = v; };
-  sel("#fyears", f.years); sel("#fsort", f.sort);
+  sel("#fyears", f.years); sel("#fsort", f.sort); sel("#flang", f.lang);
 
   // Filter choices (genres, channels) arrive from TMDB.
   api(`/browse/${type}/options`).then((o) => {
     const g = qs("#fgenre"); if (!g) return;
     g.insertAdjacentHTML("beforeend", (o.genres || []).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(""));
     g.value = f.genre;
+    const l = qs("#flang");
+    l.innerHTML = `<option value="any">Any language</option>` + (o.languages || []).map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join("");
+    l.value = f.lang;
     const n = qs("#fnet");
     if (n) { n.insertAdjacentHTML("beforeend", (o.channels || []).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")); n.value = f.network; }
   }).catch(() => {});
@@ -212,10 +218,12 @@ async function pageType(main, type, params) {
     const p = new URLSearchParams();
     for (const k of ["q", "genre", "years", "person", "pname", "network"]) if (f[k]) p.set(k, f[k]);
     if (f.sort !== "popular") p.set("sort", f.sort);
+    if (f.lang !== "en") p.set("lang", f.lang);
+    if (f.anime) p.set("anime", "1");
     if (f.hide) p.set("hide", "1");
     const h = `#/${page}${p.toString() ? "?" + p : ""}`;
     try { history.replaceState({ y: 0 }, "", h); } catch (_) { /* ignore */ }
-    qs("#fclear").hidden = !(f.genre || f.years || f.person || f.network || f.sort !== "popular" || f.hide || f.q);
+    qs("#fclear").hidden = !(f.genre || f.years || f.person || f.network || f.sort !== "popular" || f.hide || f.q || f.lang !== "en" || f.anime);
   };
   const yearsToRange = (v) => {
     if (!v) return {};
@@ -239,6 +247,8 @@ async function pageType(main, type, params) {
       if (f.person) p.set("person", f.person);
       if (f.network) p.set("network", f.network);
       p.set("sort", f.sort);
+      p.set("lang", f.lang);
+      if (f.anime) p.set("anime", "1");
       const d = await api(`/browse/${type}?${p}`);
       if (mine !== gen || !qs("#tgrid")) return;
       pageNo++;
@@ -271,12 +281,18 @@ async function pageType(main, type, params) {
   qi.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => { f.q = qi.value.trim(); reload(); }, 450); });
   qs("#tq").addEventListener("submit", (e) => { e.preventDefault(); clearTimeout(qt); f.q = qi.value.trim(); qi.blur(); reload(); });
   const on = (id, k) => { const e = qs(id); if (e) e.addEventListener("change", () => { f[k] = e.value; reload(); }); };
-  on("#fgenre", "genre"); on("#fyears", "years"); on("#fnet", "network"); on("#fsort", "sort");
+  on("#fgenre", "genre"); on("#fyears", "years"); on("#fnet", "network"); on("#fsort", "sort"); on("#flang", "lang");
+  qs("#fanime").addEventListener("change", (e) => {
+    f.anime = e.target.checked;
+    // Anime is mostly Japanese: switch the language so it actually shows up.
+    if (f.anime && f.lang === "en") { f.lang = "any"; sel("#flang", "any"); }
+    reload();
+  });
   qs("#fhide").addEventListener("change", (e) => { f.hide = e.target.checked; reload(); });
   qs("#fclear").addEventListener("click", () => {
-    Object.assign(f, { q: "", genre: "", years: "", person: "", pname: "", network: "", sort: "popular", hide: false });
-    qi.value = ""; ["#fgenre", "#fyears", "#fnet"].forEach((id) => sel(id, "")); sel("#fsort", "popular");
-    qs("#fhide").checked = false; qs("#factor").value = "";
+    Object.assign(f, { q: "", genre: "", years: "", person: "", pname: "", network: "", sort: "popular", hide: false, lang: "en", anime: false });
+    qi.value = ""; ["#fgenre", "#fyears", "#fnet"].forEach((id) => sel(id, "")); sel("#fsort", "popular"); sel("#flang", "en");
+    qs("#fhide").checked = false; qs("#fanime").checked = false; qs("#factor").value = "";
     reload();
   });
 

@@ -35,16 +35,16 @@ func (q QueueItem) Blocked() bool {
 
 // MovieInfo is the release info Encorr shows for films still to come out.
 type MovieInfo struct {
-	ID              int       `json:"id"`
-	Status          string    `json:"status"` // announced | inCinemas | released
-	IsAvailable     bool      `json:"isAvailable"`
-	HasFile         bool      `json:"hasFile"`
-	Monitored       bool      `json:"monitored"`
+	ID          int    `json:"id"`
+	Status      string `json:"status"` // announced | inCinemas | released
+	IsAvailable bool   `json:"isAvailable"`
+	HasFile     bool   `json:"hasFile"`
+	Monitored   bool   `json:"monitored"`
 	// MinimumAvailability is when Radarr starts grabbing: announced | inCinemas | released.
-	MinimumAvailability string `json:"minimumAvailability"`
-	InCinemas       time.Time `json:"inCinemas"`
-	DigitalRelease  time.Time `json:"digitalRelease"`
-	PhysicalRelease time.Time `json:"physicalRelease"`
+	MinimumAvailability string    `json:"minimumAvailability"`
+	InCinemas           time.Time `json:"inCinemas"`
+	DigitalRelease      time.Time `json:"digitalRelease"`
+	PhysicalRelease     time.Time `json:"physicalRelease"`
 }
 
 // NotOut reports whether a film has no home release yet (no digital or

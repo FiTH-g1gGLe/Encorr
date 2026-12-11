@@ -1726,7 +1726,7 @@ input[type=text], input[type=url], input[type=password], input[type=number], inp
 @media (max-width: 760px) {
   .tfilters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .tf { min-width: 0; }
-  .tf.thide, #fclear { grid-column: 1 / -1; }
+  #fclear { grid-column: 1 / -1; }
   .tf.tactor { grid-column: 1 / -1; order: 1; }
   .tf.thide { order: 2; } #fclear { order: 3; }
   .apick { right: 0; min-width: 0; }

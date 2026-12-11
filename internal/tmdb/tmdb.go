@@ -128,6 +128,7 @@ type Result struct {
 	VoteCount    int     `json:"vote_count"`
 	Popularity   float64 `json:"popularity"`
 	GenreIDs     []int   `json:"genre_ids"`
+	Language     string  `json:"original_language"`
 	ProfilePath  string  `json:"profile_path"`
 }
 
