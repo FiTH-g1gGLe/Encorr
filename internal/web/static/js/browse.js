@@ -168,7 +168,7 @@ async function pageType(main, type, params) {
   const page = film ? "films" : "tv";
   const noun = film ? "films" : "shows";
   const f = {
-    q: params.get("q") || "", genre: params.get("genre") || "", years: params.get("years") || "",
+    q: params.get("q") || "", genre: params.get("genre") || "", gmode: params.get("gmode") === "any" ? "any" : "all", years: params.get("years") || "",
     person: params.get("person") || "", pname: params.get("pname") || "", network: params.get("network") || "",
     sort: params.get("sort") || "popular", hide: params.get("hide") === "1",
     lang: params.get("lang") || "en", anime: params.get("anime") === "1",
@@ -182,7 +182,13 @@ async function pageType(main, type, params) {
     <div class="page-head"><div><h1>${film ? "Films" : "TV shows"}</h1><div class="muted">Every ${film ? "film" : "show"}. Search, or narrow it down with the filters.</div></div></div>
     <form class="searchbar" id="tq" role="search">${I.search}<input type="search" id="tqi" placeholder="Search ${noun}" autocomplete="off" aria-label="Search ${noun}" value="${esc(f.q)}"></form>
     <div class="tfilters">
-      <label class="tf"><span>Genre</span><select id="fgenre"><option value="">Any genre</option></select></label>
+      <div class="tf tgenre"><span>Genre</span><div class="awrap">
+        <button type="button" class="gbtn" id="fgenre" aria-haspopup="true" aria-expanded="false">Any genre</button>
+        <div class="apick gpick" id="gpick" hidden>
+          <div class="gmode" role="group" aria-label="Match"><button type="button" data-gm="all">All of them</button><button type="button" data-gm="any">Any of them</button></div>
+          <div class="glist" id="glist"></div>
+          <div class="gfoot"><button type="button" class="btn sm ghost" id="gnone">Clear</button><button type="button" class="btn sm primary" id="gdone">Done</button></div>
+        </div></div></div>
       <label class="tf"><span>Year</span><select id="fyears">${yearOpts}</select></label>
       ${film ? "" : `<label class="tf"><span>Channel</span><select id="fnet"><option value="">Any channel</option></select></label>`}
       <div class="tf tactor"><span>Actor</span><div class="awrap">
@@ -199,13 +205,15 @@ async function pageType(main, type, params) {
     <div id="tmore" class="more-loader"><span class="spinner"></span></div>`;
   const grid = qs("#tgrid"), more = qs("#tmore");
   const sel = (id, v) => { const e = qs(id); if (e) e.value = v; };
+  let genres = [];
   sel("#fyears", f.years); sel("#fsort", f.sort); sel("#flang", f.lang);
 
   // Filter choices (genres, channels) arrive from TMDB.
   api(`/browse/${type}/options`).then((o) => {
-    const g = qs("#fgenre"); if (!g) return;
-    g.insertAdjacentHTML("beforeend", (o.genres || []).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(""));
-    g.value = f.genre;
+    if (!qs("#glist")) return;
+    genres = o.genres || [];
+    qs("#glist").innerHTML = genres.map((x) => `<label><input type="checkbox" value="${x.id}"><span>${esc(x.name)}</span></label>`).join("");
+    paintGenres();
     const l = qs("#flang");
     l.innerHTML = `<option value="any">Any language</option>` + (o.languages || []).map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join("");
     l.value = f.lang;
@@ -217,6 +225,7 @@ async function pageType(main, type, params) {
   const keepInURL = () => {
     const p = new URLSearchParams();
     for (const k of ["q", "genre", "years", "person", "pname", "network"]) if (f[k]) p.set(k, f[k]);
+    if (f.genre.includes(",") && f.gmode === "any") p.set("gmode", "any");
     if (f.sort !== "popular") p.set("sort", f.sort);
     if (f.lang !== "en") p.set("lang", f.lang);
     if (f.anime) p.set("anime", "1");
@@ -242,6 +251,7 @@ async function pageType(main, type, params) {
       const p = new URLSearchParams({ page: pageNo + 1 });
       if (f.q) p.set("q", f.q);
       if (f.genre) p.set("genre", f.genre);
+      if (f.gmode === "any") p.set("gmode", "any");
       if (r.from) p.set("from", r.from);
       if (r.to) p.set("to", r.to);
       if (f.person) p.set("person", f.person);
@@ -281,7 +291,7 @@ async function pageType(main, type, params) {
   qi.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => { f.q = qi.value.trim(); reload(); }, 450); });
   qs("#tq").addEventListener("submit", (e) => { e.preventDefault(); clearTimeout(qt); f.q = qi.value.trim(); qi.blur(); reload(); });
   const on = (id, k) => { const e = qs(id); if (e) e.addEventListener("change", () => { f[k] = e.value; reload(); }); };
-  on("#fgenre", "genre"); on("#fyears", "years"); on("#fnet", "network"); on("#fsort", "sort"); on("#flang", "lang");
+  on("#fyears", "years"); on("#fnet", "network"); on("#fsort", "sort"); on("#flang", "lang");
   qs("#fanime").addEventListener("change", (e) => {
     f.anime = e.target.checked;
     // Anime is mostly Japanese: switch the language so it actually shows up.
@@ -290,10 +300,37 @@ async function pageType(main, type, params) {
   });
   qs("#fhide").addEventListener("change", (e) => { f.hide = e.target.checked; reload(); });
   qs("#fclear").addEventListener("click", () => {
-    Object.assign(f, { q: "", genre: "", years: "", person: "", pname: "", network: "", sort: "popular", hide: false, lang: "en", anime: false });
-    qi.value = ""; ["#fgenre", "#fyears", "#fnet"].forEach((id) => sel(id, "")); sel("#fsort", "popular"); sel("#flang", "en");
+    Object.assign(f, { q: "", genre: "", gmode: "all", years: "", person: "", pname: "", network: "", sort: "popular", hide: false, lang: "en", anime: false });
+    qi.value = ""; ["#fyears", "#fnet"].forEach((id) => sel(id, "")); paintGenres(); sel("#fsort", "popular"); sel("#flang", "en");
     qs("#fhide").checked = false; qs("#fanime").checked = false; qs("#factor").value = "";
     reload();
+  });
+
+  // Genres: tick one or more; match all of them (Crime and Mystery) or any.
+  function paintGenres() {
+    const picked = f.genre ? f.genre.split(",") : [];
+    qsa("#glist input").forEach((c) => { c.checked = picked.includes(c.value); });
+    qsa("[data-gm]").forEach((b) => b.classList.toggle("on", b.dataset.gm === f.gmode));
+    const names = picked.map((id) => (genres.find((x) => String(x.id) === id) || {}).name).filter(Boolean);
+    qs("#fgenre").textContent = !names.length ? "Any genre" : names.length <= 2 ? names.join(f.gmode === "any" ? " or " : " + ") : `${names.length} genres (${f.gmode === "any" ? "any" : "all"})`;
+  }
+  const gpick = qs("#gpick"), gbtn = qs("#fgenre");
+  const gclose = (apply) => {
+    if (gpick.hidden) return;
+    gpick.hidden = true; gbtn.setAttribute("aria-expanded", "false");
+    if (!apply) return;
+    const ids = qsa("#glist input:checked").map((c) => c.value).join(",");
+    const mode = qs("[data-gm].on") ? qs("[data-gm].on").dataset.gm : "all";
+    if (ids !== f.genre || mode !== f.gmode) { f.genre = ids; f.gmode = mode; reload(); }
+    paintGenres();
+  };
+  gbtn.addEventListener("click", () => { if (gpick.hidden) { paintGenres(); gpick.hidden = false; gbtn.setAttribute("aria-expanded", "true"); } else gclose(true); });
+  qsa("[data-gm]", gpick).forEach((b) => b.addEventListener("click", () => qsa("[data-gm]", gpick).forEach((x) => x.classList.toggle("on", x === b))));
+  qs("#gdone").addEventListener("click", () => gclose(true));
+  qs("#gnone").addEventListener("click", () => { qsa("#glist input").forEach((c) => { c.checked = false; }); gclose(true); });
+  document.addEventListener("click", function outside(e) {
+    if (!qs("#gpick")) { document.removeEventListener("click", outside); return; }
+    if (!e.target.closest(".tgenre")) gclose(true);
   });
 
   // Actor: type a name, pick from the list.

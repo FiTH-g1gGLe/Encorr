@@ -50,8 +50,13 @@ func (a *App) hBrowse(w http.ResponseWriter, r *http.Request, u *store.User) {
 	}
 	q := r.URL.Query()
 	n := func(k string) int { v, _ := strconv.Atoi(q.Get(k)); return max(v, 0) }
-	f := tmdb.Filter{Query: strings.TrimSpace(q.Get("q")), Genre: n("genre"), YearFrom: n("from"), YearTo: n("to"),
+	f := tmdb.Filter{Query: strings.TrimSpace(q.Get("q")), GenreAny: q.Get("gmode") == "any", YearFrom: n("from"), YearTo: n("to"),
 		Person: n("person"), Network: n("network"), Sort: q.Get("sort"), Anime: q.Get("anime") == "1"}
+	for _, g := range strings.Split(q.Get("genre"), ",") {
+		if id, err := strconv.Atoi(strings.TrimSpace(g)); err == nil && id > 0 && len(f.Genres) < 6 {
+			f.Genres = append(f.Genres, id)
+		}
+	}
 	// Language: English unless asked otherwise ("any" for every language).
 	switch l := strings.ToLower(q.Get("lang")); {
 	case l == "any":

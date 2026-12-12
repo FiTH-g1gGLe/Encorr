@@ -1732,3 +1732,20 @@ input[type=text], input[type=url], input[type=password], input[type=number], inp
   .apick { right: 0; min-width: 0; }
   .tf select, .tf input[type="search"] { width: 100%; }
 }
+.tgenre .gbtn { width: 100%; min-height: 42px; padding: 8px 34px 8px 12px; border-radius: 12px; text-align: left; background: var(--surface-2); border: 1px solid var(--glass-border); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; }
+.tgenre .gbtn::after { content: ""; position: absolute; right: 14px; top: 50%; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-70%) rotate(45deg); opacity: .8; }
+.tgenre { min-width: 180px; }
+.gpick { min-width: 280px; padding: 10px; }
+.gmode { display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.05); margin-bottom: 8px; }
+.gmode button { flex: 1; border: 0; background: none; color: var(--text-2); padding: 7px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; cursor: pointer; }
+.gmode button.on { background: var(--accent); color: var(--accent-ink); }
+.glist { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; max-height: 260px; overflow-y: auto; }
+.glist label { display: flex; align-items: center; gap: 8px; padding: 7px 6px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.glist label:hover { background: rgba(255,255,255,.06); }
+.glist input { width: 17px; height: 17px; flex: none; }
+.gfoot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--glass-border); }
+@media (max-width: 760px) { .tf.tgenre { min-width: 0; } .gpick { left: 0; right: auto; width: calc(100vw - 32px); } }
+.gpick .gmode button { width: auto; justify-content: center; }
+.gpick .gfoot button { width: auto; display: inline-flex; padding: 0 14px; }
+.gpick .gfoot .btn.primary:hover { background: var(--accent); }
+.tgenre .awrap { position: relative; }

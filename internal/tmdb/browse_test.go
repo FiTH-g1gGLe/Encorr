@@ -30,11 +30,24 @@ func TestBrowseLanguageAndAnime(t *testing.T) {
 	if got.Get("with_original_language") != "en" || got.Get("without_keywords") != animeKeyword {
 		t.Fatalf("English, no anime by default: %v", got)
 	}
-	if _, _, err := c.Browse(context.Background(), "tv", Filter{Anime: true, Genre: 16}, 1); err != nil {
+	if _, _, err := c.Browse(context.Background(), "tv", Filter{Anime: true, Genres: []int{16}}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if got.Get("with_original_language") != "" || got.Get("without_keywords") != "" {
 		t.Fatalf("any language, anime included: %v", got)
+	}
+	c.Browse(context.Background(), "movie", Filter{Genres: []int{80, 9648}}, 1)
+	if got.Get("with_genres") != "80,9648" {
+		t.Fatalf("crime and mystery: %v", got.Get("with_genres"))
+	}
+	c.Browse(context.Background(), "movie", Filter{Genres: []int{80, 9648}, GenreAny: true}, 1)
+	if got.Get("with_genres") != "80|9648" {
+		t.Fatalf("crime or mystery: %v", got.Get("with_genres"))
+	}
+	if !matches(Result{GenreIDs: []int{80, 9648, 18}}, "movie", Filter{Genres: []int{80, 9648}}) ||
+		matches(Result{GenreIDs: []int{80}}, "movie", Filter{Genres: []int{80, 9648}}) ||
+		!matches(Result{GenreIDs: []int{80}}, "movie", Filter{Genres: []int{80, 9648}, GenreAny: true}) {
+		t.Fatal("all / any of the genres")
 	}
 	// Search can't filter, so results are checked here.
 	cards, _, err := c.Browse(context.Background(), "tv", Filter{Query: "some", Anime: true}, 1)

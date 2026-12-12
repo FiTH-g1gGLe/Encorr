@@ -18,7 +18,8 @@ import (
 // Filter is what the Films/TV tab asks for. Zero values mean "any".
 type Filter struct {
 	Query    string
-	Genre    int
+	Genres   []int // all of these (or any of them, with GenreAny)
+	GenreAny bool
 	YearFrom int
 	YearTo   int
 	Person   int
@@ -123,8 +124,16 @@ func (c *Client) Browse(ctx context.Context, typ string, f Filter, page int) ([]
 	default:
 		q.Set("sort_by", "popularity.desc")
 	}
-	if f.Genre > 0 {
-		q.Set("with_genres", strconv.Itoa(f.Genre))
+	if len(f.Genres) > 0 {
+		ids := make([]string, len(f.Genres))
+		for i, g := range f.Genres {
+			ids[i] = strconv.Itoa(g)
+		}
+		sep := "," // TMDB: comma = all of them, pipe = any of them
+		if f.GenreAny {
+			sep = "|"
+		}
+		q.Set("with_genres", strings.Join(ids, sep))
 	}
 	if f.YearFrom > 0 {
 		q.Set(date+".gte", fmt.Sprintf("%d-01-01", f.YearFrom))
@@ -184,12 +193,14 @@ func matches(r Result, typ string, f Filter) bool {
 	if !f.Anime && isAnime(r) {
 		return false
 	}
-	if f.Genre > 0 {
-		found := false
-		for _, g := range r.GenreIDs {
-			found = found || g == f.Genre
+	if len(f.Genres) > 0 {
+		hits := 0
+		for _, g := range f.Genres {
+			if hasGenre(r, g) {
+				hits++
+			}
 		}
-		if !found {
+		if hits == 0 || (!f.GenreAny && hits < len(f.Genres)) {
 			return false
 		}
 	}
