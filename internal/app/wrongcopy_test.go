@@ -25,3 +25,12 @@ func TestWrongCopyLength(t *testing.T) {
 		t.Fatal(fmtMinutes(124.3), fmtMinutes(22), fmtMinutes(120))
 	}
 }
+
+func TestPlainReason(t *testing.T) {
+	if r := plainReason("Aborted, cannot be completed - https://sabnzbd.org/not-complete"); r != "pieces missing on the news servers (usually taken down)" {
+		t.Fatal(r)
+	}
+	if r := plainReason("Unpacking failed, archive requires a password"); r != "password-protected (a fake)" {
+		t.Fatal(r)
+	}
+}

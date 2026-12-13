@@ -115,6 +115,7 @@ func (a *App) autoFix(ctx context.Context, force bool) (int, error) {
 
 	imported := map[string]bool{}
 	nothingMoving := false
+	var swapped []swapNote // told to Discord together, not one message each
 	for _, x := range items {
 		w, it, key, st, stIn, sabStatus, postProc := x.todo, x.item, x.key, x.st, x.stIn, x.sabStatus, x.postProc
 
@@ -168,8 +169,9 @@ func (a *App) autoFix(ctx context.Context, force bool) (int, error) {
 			}
 			fixed++
 			a.forget(key)
-			a.activity("fix", "Swapped a failed download of "+title, firstNonEmpty(it.Warning(), it.ErrorMessage, "That copy was broken")+". Marked it as bad and asked for another", reqs...)
-			a.Notify(notify.Message{Event: notify.EventFixed, Title: title, Detail: "The download failed, so Encorr blocked that copy and asked for another."})
+			why := firstNonEmpty(it.Warning(), it.ErrorMessage, "That copy was broken")
+			a.activity("fix", "Swapped a failed download of "+title, why+". Marked it as bad and asked for another", reqs...)
+			swapped = append(swapped, swapNote{title: title, release: it.Title, why: why, failed: true})
 
 		// 3. No progress for an hour while it should be downloading.
 		case !sabPaused && !postProc && sabStatus != "Paused" && sabStatus != "Queued" &&
@@ -187,9 +189,11 @@ func (a *App) autoFix(ctx context.Context, force bool) (int, error) {
 			a.forget(key)
 			a.activity("fix", "Swapped a stalled download of "+title,
 				fmt.Sprintf("No progress for %s (%s). Marked that copy as bad and asked for another", now.Sub(stIn.moved).Round(time.Minute), firstNonEmpty(it.Warning(), "probably missing pieces")), reqs...)
-			a.Notify(notify.Message{Event: notify.EventFixed, Title: title, Detail: "The download stopped making progress, so Encorr swapped it for another copy."})
+			swapped = append(swapped, swapNote{title: title, release: it.Title, why: firstNonEmpty(it.Warning(), "no progress for an hour")})
 		}
 	}
+
+	a.tellSwapped(swapped)
 
 	if nothingMoving {
 		a.mu.Lock()
@@ -228,6 +232,67 @@ func (a *App) autoFix(ctx context.Context, force bool) (int, error) {
 		a.mu.Unlock()
 	}
 	return fixed, nil
+}
+
+// swapNote is one download Encorr swapped for another copy.
+type swapNote struct {
+	title, release, why string
+	failed              bool
+}
+
+// plainReason turns SABnzbd's failure text into a few plain words.
+func plainReason(why string) string {
+	switch low := strings.ToLower(why); {
+	case missingArticles(why):
+		return "pieces missing on the news servers (usually taken down)"
+	case strings.Contains(low, "password") || strings.Contains(low, "encrypted"):
+		return "password-protected (a fake)"
+	case strings.Contains(low, "no progress"):
+		return "stopped downloading"
+	case why == "":
+		return "broken copy"
+	}
+	if len(why) > 80 {
+		why = why[:80] + "…"
+	}
+	return why
+}
+
+// tellSwapped sends one Discord message for everything swapped in one go,
+// so a batch of failures is one message, not one each.
+func (a *App) tellSwapped(list []swapNote) {
+	if len(list) == 0 {
+		return
+	}
+	if len(list) == 1 {
+		x := list[0]
+		d := "The download failed (" + plainReason(x.why) + "), so Encorr blocked that copy and asked for another."
+		if !x.failed {
+			d = "The download stopped making progress, so Encorr swapped it for another copy."
+		}
+		a.Notify(notify.Message{Event: notify.EventFixed, Title: x.release, Detail: d})
+		return
+	}
+	var lines []string
+	missing := 0
+	for i, x := range list {
+		if missingArticles(x.why) {
+			missing++
+		}
+		if i < 10 {
+			lines = append(lines, "• "+x.release+": "+plainReason(x.why))
+		}
+	}
+	if len(list) > 10 {
+		lines = append(lines, fmt.Sprintf("…and %d more", len(list)-10))
+	}
+	d := "Each was blocked and another copy asked for.\n" + strings.Join(lines, "\n")
+	if missing == len(list) {
+		d += "\n\nAll were missing pieces on your news servers. That's common for older shows, where whole release groups get taken down. Encorr will keep trying other copies."
+	} else if len(list) >= 6 {
+		d += "\n\nLots failed at once. If new downloads keep failing too, check the news server accounts in SABnzbd (login, subscription or quota)."
+	}
+	a.Notify(notify.Message{Event: notify.EventFixed, Title: fmt.Sprintf("%d downloads swapped for other copies", len(list)), Detail: d})
 }
 
 func (a *App) markWarned(key string) {
