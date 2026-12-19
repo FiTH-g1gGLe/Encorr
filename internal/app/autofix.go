@@ -135,6 +135,18 @@ func (a *App) autoFix(ctx context.Context, force bool) (int, error) {
 		status := strings.ToLower(it.Status)
 
 		switch {
+		// 0. Downloaded, but the video can't be read (Radarr/Sonarr say they
+		// can't tell if it's a sample): the file is broken. Importing it
+		// would put an unplayable file in the library, so swap it instead.
+		case it.Blocked() && unreadableVideo(it.Warning()):
+			if err := c.RemoveFromQueue(ctx, it.ID, true, true); err != nil {
+				continue
+			}
+			fixed++
+			a.forget(key)
+			a.activity("fix", "Swapped a broken download of "+title, "The downloaded video can't be read (it's damaged). Marked that copy as bad and asked for another", reqs...)
+			swapped = append(swapped, swapNote{title: title, release: it.Title, why: "the downloaded video is damaged and can't be played", failed: true})
+
 		// 1. Downloaded, but waiting for someone to confirm the import.
 		case it.Blocked():
 			ik := fmt.Sprintf("%s:%d", w.svc, w.ext)
@@ -234,6 +246,13 @@ func (a *App) autoFix(ctx context.Context, force bool) (int, error) {
 	return fixed, nil
 }
 
+// unreadableVideo spots Radarr/Sonarr's warnings for a video file they
+// can't read, which means the download is damaged.
+func unreadableVideo(warning string) bool {
+	w := strings.ToLower(warning)
+	return strings.Contains(w, "unable to determine if file is a sample") || strings.Contains(w, "unable to parse media info") || strings.Contains(w, "corrupt")
+}
+
 // swapNote is one download Encorr swapped for another copy.
 type swapNote struct {
 	title, release, why string
@@ -247,6 +266,8 @@ func plainReason(why string) string {
 		return "pieces missing on the news servers (usually taken down)"
 	case strings.Contains(low, "password") || strings.Contains(low, "encrypted"):
 		return "password-protected (a fake)"
+	case strings.Contains(low, "damaged"):
+		return "damaged video, can't be played"
 	case strings.Contains(low, "no progress"):
 		return "stopped downloading"
 	case why == "":

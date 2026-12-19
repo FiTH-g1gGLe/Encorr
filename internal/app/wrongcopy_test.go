@@ -34,3 +34,12 @@ func TestPlainReason(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestUnreadableVideo(t *testing.T) {
+	if !unreadableVideo("The.BFG.2016.Hybrid.1080p.BluRay.x264-DON: Unable to determine if file is a sample") {
+		t.Fatal("broken video")
+	}
+	if unreadableVideo("Found matching movie via grab history, but release was matched to movie by ID") {
+		t.Fatal("other import warnings are left for the import fix")
+	}
+}
